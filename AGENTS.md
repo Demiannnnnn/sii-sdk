@@ -46,7 +46,7 @@ crates ni agregues crates al workspace sin que tu tarea lo pida.
 - Trabaja **únicamente** en la tarea asignada, en el orden de `tasks/README.md`. Una tarea a la vez.
 - NUNCA hagas refactors, renombres o "mejoras" fuera del alcance. NUNCA implementes por adelantado funcionalidades de otras tareas.
 - Si necesitas cambiar algo fuera del alcance para completar la tarea: hazlo **mínimo** y justifícalo en el reporte. Si es grande, detente y repórtalo (`blocked`).
-- **Alcance del sistema de archivos:** solo este repositorio. Los repos hermanos (`../rework-sistema-facturacion`, `../transbank-SDK`) se pueden **leer** como referencia; NUNCA modificarlos ni ejecutar git en ellos salvo lectura. La documentación pública del SII se puede leer como referencia (§7, LEG-*).
+- **Alcance del sistema de archivos:** solo este repositorio. Los repos hermanos (`../gestion-comercial`, `../transbank-SDK`) se pueden **leer** como referencia; NUNCA modificarlos ni ejecutar git en ellos salvo lectura. La documentación pública del SII se puede leer como referencia (§7, LEG-*).
 - **Mantenimiento de documentación (.ai-context/docs-standard.md §6):** toda tarea que cambie comportamiento, API, modelo de datos o despliegue actualiza los diagramas `.puml` (`docs/diagramas/fuentes/`) y los informes afectados (`docs/informes/`), y corre `docs/build-docs.sh` (con verificación `docs/build-docs.sh --check`).
 
 ## 4. Git y ramas (reglas del dueño — sin excepciones)

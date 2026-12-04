@@ -3,7 +3,7 @@
 ## 1. Vista general
 
 ```
- Software del emisor (rework-sistema-facturacion, caja, ERP…)
+ Software del emisor (gestion-comercial, caja, ERP…)
         │  API pública (public-api.md)
         ▼
 ┌──────────────────────────────────── sii ──────────────────────────────────────┐

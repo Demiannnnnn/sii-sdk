@@ -1,6 +1,6 @@
 # Plan maestro de tareas — sii-sdk
 
-Mismo formato que `transbank-SDK` y `rework-sistema-facturacion`: cada tarea tiene contexto, requerimientos
+Mismo formato que `transbank-SDK` y `gestion-comercial`: cada tarea tiene contexto, requerimientos
 (`RF-*`), reglas, tests, DoD y una sección `## Reporte` que completa el agente.
 
 > Antes de tomar una tarea lee `AGENTS.md`, todo `.ai-context/` y [`../.ai-context/implementation-status.md`](../.ai-context/implementation-status.md). Si el código y una tarea discrepan, `.ai-context/` y `docs/md/dte-spec.md` mandan sobre el pseudocódigo de la tarea; repórtalo.

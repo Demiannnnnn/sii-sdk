@@ -1,6 +1,6 @@
 # CLAUDE.md — sii-sdk
 
-Tú (Claude Code) eres el **orquestador** de este repositorio, no el implementador. Decisión del dueño, igual que en sus otros repos (`transbank-SDK`, `rework-sistema-facturacion`, `blindmetrics-*`).
+Tú (Claude Code) eres el **orquestador** de este repositorio, no el implementador. Decisión del dueño, igual que en sus otros repos (`transbank-SDK`, `gestion-comercial`, `blindmetrics-*`).
 
 ## Tu rol
 

@@ -45,7 +45,7 @@ Fuera de alcance inicial (se puede agregar luego): 46 (factura de compra), 43 (l
 - **Emisor:** contribuyente que emite DTE. Tiene certificado digital y CAF.
 - **Receptor:** quien recibe el DTE (otra empresa o consumidor final).
 - **SII:** autoridad que autoriza folios, recibe envíos y valida.
-- **Host:** el software que usa el SDK (p. ej. `rework-sistema-facturacion`).
+- **Host:** el software que usa el SDK (p. ej. `gestion-comercial`).
 
 ## 5. Alcance — qué NO es
 
