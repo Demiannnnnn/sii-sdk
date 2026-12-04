@@ -84,7 +84,7 @@ certificado del emisor; luego se agrupa en un sobre firmado, se sube al SII con 
 se consulta su estado. Implementar esta cadena correctamente exige canonicalización XML exacta,
 criptografía RSA, el manejo de dos ambientes (certificación y producción) y reglas tributarias
 (IVA, referencias obligatorias). sii-sdk encapsula esa cadena en una biblioteca reutilizable por el
-ecosistema raysac, en particular por \texttt{rework-sistema-facturacion}.
+ecosistema raysac, en particular por \texttt{gestion-comercial}.
 
 \subsection{Cadena de confianza que implementa}
 
@@ -259,7 +259,7 @@ diferencias del diagrama con la API real.
 \subsection{Integración con el ecosistema}
 
 La figura~\ref{fig:ecosistema} ubica a sii-sdk entre las bibliotecas del ecosistema raysac. El
-consumidor previsto es \texttt{rework-sistema-facturacion}; según \texttt{.ai-context/handoff.md},
+consumidor previsto es \texttt{gestion-comercial}; según \texttt{.ai-context/handoff.md},
 la integración (y la de \texttt{f29-iva}) se hará en tareas nuevas de esos repos después de la
 publicación en crates.io, sin dependencia por git.
 
@@ -1285,7 +1285,7 @@ HDOC-03 & Informe legal e informe de seguridad. & Pendiente. \\
 HDOC-04 & Guía de integración e informe de pruebas. & Pendiente. \\
 Publicación & Publicar \texttt{sii}, \texttt{sii-sim} y \texttt{sii-cli} 0.1.0 en crates.io (\texttt{docs/md/release.md}). & Dueño, pendiente. \\
 CERT-99 & Certificación contra \emph{maullin} con certificado y CAF reales. & Dueño, pendiente. \\
-Integración & Tareas nuevas en \texttt{rework-sistema-facturacion} y \texttt{f29-iva} para usar \texttt{sii} tras la publicación. & Planificado (otros repos). \\
+Integración & Tareas nuevas en \texttt{gestion-comercial} y \texttt{f29-iva} para usar \texttt{sii} tras la publicación. & Planificado (otros repos). \\
 Alcance & Tipos 46 y 110/111/112, descarga automática de CAF. & Decisión pendiente del dueño. \\
 \end{longtable}
 

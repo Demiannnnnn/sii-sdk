@@ -5,7 +5,7 @@ title Integración de sii-sdk en el ecosistema raysac
 package "Back-Office PyMEs Chile (ecosistema raysac)" {
   rectangle "raysac-enterprise-web\n[portal web & hub central]\nPanel consolidado de administración y operaciones" as hub
 
-  rectangle "rework-sistema-facturacion\n[sistema de facturación electrónica]\nGestión de ventas, clientes, compras y emisión DTE" as facturacion
+  rectangle "gestion-comercial\n[sistema de facturación electrónica]\nGestión de ventas, clientes, compras y emisión DTE" as facturacion
 
   rectangle "sistema-remuneraciones\n[cálculo de sueldos y RRHH]\nLiquidaciones, contratos y libros de remuneraciones" as remuneraciones
 

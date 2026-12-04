@@ -26,7 +26,7 @@ Estos archivos son **de solo lectura para los agentes** (AGENTS.md §5). Si algo
 | Certificación contra el ambiente real del SII (manual, dueño) | [`docs/md/certification.md`](../docs/md/certification.md) *(lo crea CERT-01)* |
 | Publicación en crates.io | [`docs/md/release.md`](../docs/md/release.md) *(lo crea DOCS-01)* |
 | Plan de tareas | [`tasks/README.md`](../tasks/README.md) |
-| Proyecto que consumirá el SDK (solo lectura) | `../rework-sistema-facturacion/` (facturación electrónica) |
+| Proyecto que consumirá el SDK (solo lectura) | `../gestion-comercial/` (facturación electrónica) |
 | Gemelo de referencia (estructura, no copiar dominio) | `../transbank-SDK/` |
 
 ## Nombres

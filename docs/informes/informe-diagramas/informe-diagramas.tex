@@ -105,7 +105,7 @@ qué difiere; la sección~\ref{sec:resumen-diferencias} resume las diferencias p
   \item \textbf{Actores:} el \emph{Desarrollador/Integrador}, que incorpora el SDK en una aplicación
         Rust o usa el binario de la CLI, y el \emph{Emisor/Contribuyente}, que emite documentos.
   \item \textbf{Software emisor (host):} el sistema que usa el SDK, por ejemplo
-        \texttt{rework-sistema-facturacion}, un ERP o un punto de venta.
+        \texttt{gestion-comercial}, un ERP o un punto de venta.
   \item \textbf{sii-sdk:} la biblioteca, la CLI y el simulador.
   \item \textbf{Sistemas externos:} el SII (servicios web de certificación y producción), la
         autoridad certificadora que emite el certificado X.509 del contribuyente y el portal
@@ -286,7 +286,7 @@ Son exactos: \texttt{Rut} (\texttt{number}, \texttt{dv}, \texttt{new}, \texttt{p
 \subsection{Elementos}
 
 \begin{itemize}
-  \item \textbf{Productos del ecosistema:} el hub web, \texttt{rework-sistema-facturacion},
+  \item \textbf{Productos del ecosistema:} el hub web, \texttt{gestion-comercial},
         \texttt{sistema-remuneraciones} y \texttt{blindmetrics}.
   \item \textbf{Bibliotecas de integración:} \texttt{sii-sdk} (resaltado), \texttt{transbank-SDK} y
         \texttt{previred-cotizaciones} (marcado \texttt{<<planificado>>}).
@@ -311,7 +311,7 @@ integración futura.
 \subsection{Correspondencia con el código}
 
 sii-sdk no contiene referencias a otros repositorios: el vínculo es solo de consumo. Según
-\texttt{.ai-context/handoff.md}, \texttt{rework-sistema-facturacion} (y \texttt{f29-iva}, que no
+\texttt{.ai-context/handoff.md}, \texttt{gestion-comercial} (y \texttt{f29-iva}, que no
 aparece en el diagrama) usarán el crate \texttt{sii} cuando se publique en crates.io; hoy esa
 integración está planificada y no implementada, por lo que la flecha facturación $\rightarrow$
 sii-sdk describe el estado objetivo.

@@ -8,7 +8,7 @@ SDK **no oficial** en Rust para los Documentos Tributarios Electrónicos (DTE) d
 
 ## 1. Qué es y para quién
 
-`sii-sdk` es una biblioteca y conjunto de herramientas en Rust orientada a aplicaciones de facturación, ERPs, sistemas de punto de venta (POS) y servicios de back-office en Chile (como [`rework-sistema-facturacion`](https://github.com/Demiannnnnn/rework-sistema-facturacion)).
+`sii-sdk` es una biblioteca y conjunto de herramientas en Rust orientada a aplicaciones de facturación, ERPs, sistemas de punto de venta (POS) y servicios de back-office en Chile (como [`gestion-comercial`](https://github.com/Demiannnnnn/gestion-comercial)).
 
 Está concebido para desarrolladores y empresas que necesitan:
 - Emitir y procesar documentos tributarios chilenos con **fidelidad byte a byte** según los esquemas oficiales del SII (`DTE_v10.xsd`, `EnvioDTE_v10.xsd`, `LibroCV_v10.xsd`).
