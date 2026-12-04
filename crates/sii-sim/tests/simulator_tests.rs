@@ -13,10 +13,10 @@ use rsa::{RsaPrivateKey, RsaPublicKey};
 use sha1::Sha1;
 use sii::codes::{Ambiente, TipoDte};
 use sii::dte::{Detalle, Dte, Emisor, Receptor};
-use sii::error::Result as SiiResult;
+use sii::error::{Error as SiiError, Result as SiiResult};
 use sii::signature::{SignatureOptions, Signer, X509Certificate, sign_dte};
 use sii::types::{ManualClock, Monto, Rut};
-use sii::{EnvioDte, SiiClient, TrackId};
+use sii::{EnvioDte, RechazoUpload, SiiClient, TrackId};
 use sii_sim::{
     HttpServer, Scenario, ScenarioConfig, SiiSimulator, SimError, SimTransport, TrackStatusConfig,
 };
@@ -125,7 +125,11 @@ fn test_client_full_flow_aceptado() -> TestResult {
 
     // 2. Armar y enviar sobre
     let envio = build_signed_envio(101, &signer, &cert)?;
-    let track_id = client.enviar(&envio, &token)?;
+    let track_id = client
+        .enviar(&envio, &token)?
+        .track_id()
+        .cloned()
+        .ok_or("upload must be received")?;
     assert_eq!(track_id.as_str(), "100000001");
 
     // 3. Consultar estado
@@ -157,7 +161,11 @@ fn test_client_full_flow_rechazado_adr04() -> TestResult {
 
     let token = client.obtener_token(&signer, &cert)?;
     let envio = build_signed_envio(102, &signer, &cert)?;
-    let track_id = client.enviar(&envio, &token)?;
+    let track_id = client
+        .enviar(&envio, &token)?
+        .track_id()
+        .cloned()
+        .ok_or("upload must be received")?;
 
     // ADR-04: Que el SII rechace un envío es un resultado del dominio (EstadoEnvio::Rechazado), no un Err.
     let estado = client.estado(&track_id, &token)?;
@@ -180,7 +188,11 @@ fn test_client_full_flow_en_proceso() -> TestResult {
 
     let token = client.obtener_token(&signer, &cert)?;
     let envio = build_signed_envio(103, &signer, &cert)?;
-    let track_id = client.enviar(&envio, &token)?;
+    let track_id = client
+        .enviar(&envio, &token)?
+        .track_id()
+        .cloned()
+        .ok_or("upload must be received")?;
 
     let estado = client.estado(&track_id, &token)?;
     assert!(estado.is_en_proceso());
@@ -239,13 +251,13 @@ fn test_scenario_token_invalido() -> TestResult {
     let err_msg = format!("{:?}", token_err.err().unwrap());
     assert!(err_msg.contains("11") || err_msg.contains("Firma invalida"));
 
-    // Upload with invalid token fails with status 5
+    // Upload with invalid token is rejected with status 5 (domain value, ADR-04)
     let bad_token = sii::auth::Token::new("INVALID_TOKEN");
-    let rut = Rut::parse("76.086.428-5")?;
-    let upload_err = client.enviar_raw(rut, rut, b"<xml/>", &bad_token);
-    assert!(upload_err.is_err());
-    let upload_msg = format!("{:?}", upload_err.err().unwrap());
-    assert!(upload_msg.contains("status 5") || upload_msg.contains("Token no autenticado"));
+    let envio = build_signed_envio(103, &signer, &cert)?;
+    let resultado = client.enviar(&envio, &bad_token)?;
+    let rechazo = resultado.rechazo().ok_or("upload must be rejected")?;
+    assert_eq!(rechazo.status, "5");
+    assert!(rechazo.glosa.contains("Token no autenticado"));
 
     Ok(())
 }
@@ -257,12 +269,54 @@ fn test_scenario_upload_rechazado() -> TestResult {
     let (signer, cert) = test_signer_and_cert()?;
 
     let token = client.obtener_token(&signer, &cert)?;
-    let rut = Rut::parse("76.086.428-5")?;
-    let upload_err = client.enviar_raw(rut, rut, b"<xml/>", &token);
-    assert!(upload_err.is_err());
-    let msg = format!("{:?}", upload_err.err().unwrap());
-    assert!(msg.contains("status 1") || msg.contains("Caratula"));
+    let envio = build_signed_envio(104, &signer, &cert)?;
 
+    // TASK-FIX-10: STATUS != 0 is a domain value carrying the SII code and glosa,
+    // distinguishable from a transport failure (ADR-04).
+    let resultado = client.enviar(&envio, &token)?;
+    assert!(resultado.is_rechazado());
+    assert!(resultado.track_id().is_none());
+    assert_eq!(
+        resultado.rechazo(),
+        Some(&RechazoUpload {
+            status: "1".to_string(),
+            glosa: "Envio Rechazado por Error en Caratula".to_string(),
+        })
+    );
+    assert!(sim.uploads().is_empty());
+
+    Ok(())
+}
+
+#[test]
+fn test_enviar_sin_firma_no_sube_nada() -> TestResult {
+    let sim = SiiSimulator::new().with_scenario(Scenario::Aceptado);
+    let client = SiiClient::new(Ambiente::Certificacion, &sim);
+    let (signer, cert) = test_signer_and_cert()?;
+    let token = client.obtener_token(&signer, &cert)?;
+
+    // Envelope with a signed DTE inside but without the envelope signature attached.
+    let dte_xml = test_factura_afecta(105)?.to_xml()?;
+    let signed_dte = sign_dte(&dte_xml, &signer, &cert)?;
+    let rut_emisor = Rut::parse("76.086.428-5")?;
+    let rut_envia = Rut::parse("11.111.111-1")?;
+    let resol_date = time::Date::from_calendar_date(2024, time::Month::January, 1)?;
+    let mut envio = EnvioDte::nuevo(rut_emisor, rut_envia, resol_date, 0);
+    envio.agregar(TipoDte::FacturaAfecta, &signed_dte)?;
+
+    // TASK-FIX-10: no signed XML attached -> typed error, nothing uploaded.
+    assert_eq!(client.enviar(&envio, &token), Err(SiiError::EnvioSinFirma));
+
+    // Unsigned envelope XML (only inner DTE signatures) through every upload path.
+    let unsigned_xml = envio.to_xml(&test_clock()?)?;
+    assert_eq!(
+        client.enviar_raw(rut_envia, rut_emisor, &unsigned_xml, &token),
+        Err(SiiError::EnvioSinFirma)
+    );
+    let envio = envio.with_signed_xml(unsigned_xml);
+    assert_eq!(client.enviar(&envio, &token), Err(SiiError::EnvioSinFirma));
+
+    assert!(sim.uploads().is_empty(), "nothing must reach the simulator");
     Ok(())
 }
 
@@ -315,7 +369,11 @@ fn test_http_server_live_network() -> TestResult {
 
     // Live HTTP upload & status query
     let envio = build_signed_envio(201, &signer, &cert)?;
-    let track_id = client.enviar(&envio, &token)?;
+    let track_id = client
+        .enviar(&envio, &token)?
+        .track_id()
+        .cloned()
+        .ok_or("upload must be received")?;
     assert_eq!(track_id.as_str(), "100000001");
 
     let estado = client.estado(&track_id, &token)?;

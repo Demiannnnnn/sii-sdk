@@ -231,7 +231,9 @@ let client = SiiClient::new(Ambiente::Certificacion, &sim);
 
 // Flujo completo sin red ni sockets
 let token = client.obtener_token(&signer, &cert)?;
-let track_id = client.enviar(&envio, &token)?;
+// `envio` debe llevar su XML firmado (with_signed_xml); si no, Err(Error::EnvioSinFirma)
+let resultado = client.enviar(&envio, &token)?; // ResultadoUpload::Recibido | Rechazado
+let track_id = resultado.track_id().cloned().ok_or("subida rechazada")?;
 let estado = client.estado(track_id, &token)?;
 
 assert!(estado.is_aceptado());

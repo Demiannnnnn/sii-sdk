@@ -6,7 +6,11 @@
 //! 3. Asynchronous status query by Track ID ([`SiiClient::estado`]).
 //!
 //! Note that in accordance with ADR-04, document or envelope rejection by the SII
-//! is returned as a domain value ([`EstadoEnvio::Rechazado`]), not an [`Error`].
+//! is returned as a domain value ([`ResultadoUpload::Rechazado`] at upload time,
+//! [`EstadoEnvio::Rechazado`] when querying the status), not an [`Error`].
+//!
+//! Only signed envelopes are uploaded: an envelope whose root does not end with an
+//! enveloped `<Signature>` is refused with [`Error::EnvioSinFirma`] before any request.
 
 use crate::auth::{Semilla, SolicitudToken, Token};
 use crate::codes::Ambiente;
@@ -122,6 +126,53 @@ pub struct DetalleEnvio {
     pub num_atencion: Option<String>,
     /// Raw unescaped XML response string for audit purposes.
     pub raw_xml: Option<String>,
+}
+
+/// Upload rejection returned by the SII in `RECEPCIONDTE` (`STATUS` other than 0).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RechazoUpload {
+    /// SII `STATUS` code (e.g. "1", "5", "7").
+    pub status: String,
+    /// Explanation from the SII (`DETAIL`/`ERROR`/`GLOSA`), empty if none was sent.
+    pub glosa: String,
+}
+
+/// Outcome of an envelope upload (`DTEUpload`), a domain value per ADR-04.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ResultadoUpload {
+    /// The SII received the envelope (`STATUS` 0) and assigned a [`TrackId`].
+    Recibido(TrackId),
+    /// The SII rejected the upload (`STATUS` other than 0).
+    Rechazado(RechazoUpload),
+}
+
+impl ResultadoUpload {
+    /// Returns `true` if the upload was rejected by the SII.
+    #[inline]
+    #[must_use]
+    pub const fn is_rechazado(&self) -> bool {
+        matches!(self, Self::Rechazado(_))
+    }
+
+    /// Returns the assigned [`TrackId`] if the envelope was received.
+    #[must_use]
+    pub const fn track_id(&self) -> Option<&TrackId> {
+        match self {
+            Self::Recibido(id) => Some(id),
+            Self::Rechazado(_) => None,
+        }
+    }
+
+    /// Returns the rejection details if the upload was rejected.
+    #[must_use]
+    pub const fn rechazo(&self) -> Option<&RechazoUpload> {
+        match self {
+            Self::Recibido(_) => None,
+            Self::Rechazado(r) => Some(r),
+        }
+    }
 }
 
 /// Processing status of an envelope submitted to the Chilean SII (ADR-04).
@@ -270,50 +321,56 @@ impl<T: Transport> SiiClient<T> {
         self.obtener_token_con_solicitud(&solicitud)
     }
 
-    /// Submits a signed [`EnvioDte`] envelope to the SII and returns its assigned [`TrackId`].
+    /// Submits a signed [`EnvioDte`] envelope to the SII.
+    ///
+    /// The envelope must carry its signed XML (see [`EnvioDte::with_signed_xml`]);
+    /// an unsigned envelope is never uploaded.
     ///
     /// # Errors
     ///
-    /// Returns [`Error`] if serialization fails, network transport fails, or upload is rejected.
-    pub fn enviar(&self, envio: &EnvioDte, token: &Token) -> Result<TrackId> {
-        self.set_rut_emisor(*envio.rut_emisor());
-        let xml = if let Some(bytes) = envio.signed_xml() {
-            bytes.to_vec()
-        } else {
-            let clock = crate::types::ManualClock::new(time::OffsetDateTime::UNIX_EPOCH);
-            envio.to_xml(&clock)?
-        };
-        self.enviar_raw(*envio.rut_envia(), *envio.rut_emisor(), &xml, token)
+    /// Returns [`Error::EnvioSinFirma`] (without sending anything) if no signed XML is
+    /// attached or it lacks the envelope signature, and [`Error`] if transport fails or
+    /// the response is malformed. A rejection by the SII is `Ok(`[`ResultadoUpload::Rechazado`]`)`.
+    pub fn enviar(&self, envio: &EnvioDte, token: &Token) -> Result<ResultadoUpload> {
+        let xml = envio.signed_xml().ok_or(Error::EnvioSinFirma)?;
+        self.enviar_raw(*envio.rut_envia(), *envio.rut_emisor(), xml, token)
     }
 
-    /// Submits a signed [`EnvioBoleta`] envelope to the SII and returns its assigned [`TrackId`].
+    /// Submits a signed [`EnvioBoleta`] envelope to the SII.
+    ///
+    /// Same contract as [`SiiClient::enviar`].
     ///
     /// # Errors
     ///
-    /// Returns [`Error`] if serialization fails, network transport fails, or upload is rejected.
-    pub fn enviar_boleta(&self, envio: &EnvioBoleta, token: &Token) -> Result<TrackId> {
-        self.set_rut_emisor(*envio.rut_emisor());
-        let xml = if let Some(bytes) = envio.signed_xml() {
-            bytes.to_vec()
-        } else {
-            let clock = crate::types::ManualClock::new(time::OffsetDateTime::UNIX_EPOCH);
-            envio.to_xml(&clock)?
-        };
-        self.enviar_raw(*envio.rut_envia(), *envio.rut_emisor(), &xml, token)
+    /// Returns [`Error::EnvioSinFirma`] (without sending anything) if no signed XML is
+    /// attached or it lacks the envelope signature, and [`Error`] if transport fails or
+    /// the response is malformed. A rejection by the SII is `Ok(`[`ResultadoUpload::Rechazado`]`)`.
+    pub fn enviar_boleta(&self, envio: &EnvioBoleta, token: &Token) -> Result<ResultadoUpload> {
+        let xml = envio.signed_xml().ok_or(Error::EnvioSinFirma)?;
+        self.enviar_raw(*envio.rut_envia(), *envio.rut_emisor(), xml, token)
     }
 
     /// Submits raw signed envelope XML using standard multipart upload (`DTEUpload`).
     ///
+    /// The last child of the XML root must be the enveloped `<Signature>` of the
+    /// envelope (as produced by [`EnvioDte::firmar`]); otherwise nothing is sent.
+    ///
     /// # Errors
     ///
-    /// Returns [`Error::Transport`] if network transmission fails or the upload is rejected.
+    /// Returns [`Error::EnvioSinFirma`] (without sending anything) if the envelope is not
+    /// signed, [`Error::Transport`] if network transmission fails and [`Error::Xml`] if
+    /// the response is malformed. A rejection by the SII (`STATUS` other than 0) is
+    /// `Ok(`[`ResultadoUpload::Rechazado`]`)` (ADR-04).
     pub fn enviar_raw(
         &self,
         rut_sender: Rut,
         rut_company: Rut,
         xml: &[u8],
         token: &Token,
-    ) -> Result<TrackId> {
+    ) -> Result<ResultadoUpload> {
+        if !has_root_signature(xml) {
+            return Err(Error::EnvioSinFirma);
+        }
         self.set_rut_emisor(rut_company);
         let boundary = "---------------------------sii_sdk_boundary_2026";
         let body = build_multipart_upload_body(boundary, rut_sender, rut_company, xml);
@@ -375,6 +432,35 @@ impl<T: Transport> SiiClient<T> {
         let resp = self.transport.send(&req)?;
         parse_estado_response(&resp.body)
     }
+}
+
+/// Returns `true` if the last child element of the XML root is a `Signature`
+/// (optionally namespace-prefixed), i.e. the envelope carries its enveloped signature.
+///
+/// Inner DTE signatures do not count: in an unsigned envelope the root closes right
+/// after `</SetDTE>`.
+fn has_root_signature(xml: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(xml) else {
+        return false;
+    };
+    let text = text.trim_end();
+    let Some(root_close) = text.rfind("</") else {
+        return false;
+    };
+    let Some(before_root) = text.get(..root_close) else {
+        return false;
+    };
+    let before_root = before_root.trim_end();
+    let Some(last_close) = before_root.rfind("</") else {
+        return false;
+    };
+    let tag = before_root
+        .get(last_close.saturating_add(2)..)
+        .unwrap_or_default()
+        .trim_end_matches('>')
+        .trim();
+    let local = tag.rsplit(':').next().unwrap_or(tag);
+    local == "Signature"
 }
 
 fn build_multipart_upload_body(
@@ -451,7 +537,7 @@ xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\">\
     )
 }
 
-fn parse_upload_response(xml: &[u8]) -> Result<TrackId> {
+fn parse_upload_response(xml: &[u8]) -> Result<ResultadoUpload> {
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(true);
 
@@ -489,21 +575,25 @@ fn parse_upload_response(xml: &[u8]) -> Result<TrackId> {
         }
     }
 
+    if status.is_empty() {
+        return Err(Error::Xml(
+            "missing <STATUS> tag in SII upload response".to_string(),
+        ));
+    }
+
     if status == "0" || status == "00" {
         if !track_id.is_empty() {
-            return Ok(TrackId::new(track_id));
+            return Ok(ResultadoUpload::Recibido(TrackId::new(track_id)));
         }
         return Err(Error::Xml(
             "SII upload returned status 0 but no TRACKID found".to_string(),
         ));
     }
 
-    let err_msg = if detail.is_empty() {
-        format!("SII upload rejected with status {status}")
-    } else {
-        format!("SII upload rejected with status {status}: {detail}")
-    };
-    Err(Error::Transport(err_msg))
+    Ok(ResultadoUpload::Rechazado(RechazoUpload {
+        status,
+        glosa: detail,
+    }))
 }
 
 fn parse_estado_response(xml: &[u8]) -> Result<EstadoEnvio> {
@@ -673,21 +763,46 @@ mod tests {
     #[test]
     fn test_parse_upload_response_ok() {
         let xml = b"<RECEPCIONDTE><STATUS>0</STATUS><TRACKID>987654</TRACKID></RECEPCIONDTE>";
-        let track_id = parse_upload_response(xml).expect("parse ok");
+        let resultado = parse_upload_response(xml).expect("parse ok");
+        let track_id = resultado.track_id().expect("recibido");
         assert_eq!(track_id.as_str(), "987654");
     }
 
     #[test]
     fn test_parse_upload_response_rejected() {
         let xml = b"<RECEPCIONDTE><STATUS>5</STATUS><DETAIL>Token invalido o expirado</DETAIL></RECEPCIONDTE>";
-        let err = parse_upload_response(xml).expect_err("should reject");
-        match err {
-            Error::Transport(msg) => {
-                assert!(msg.contains("status 5"));
-                assert!(msg.contains("Token invalido"));
-            }
-            other => panic!("expected Error::Transport, got {other:?}"),
-        }
+        let resultado = parse_upload_response(xml).expect("rejection is a domain value");
+        assert!(resultado.is_rechazado());
+        assert_eq!(
+            resultado.rechazo(),
+            Some(&RechazoUpload {
+                status: "5".to_string(),
+                glosa: "Token invalido o expirado".to_string(),
+            })
+        );
+    }
+
+    #[test]
+    fn test_parse_upload_response_missing_status_is_xml_error() {
+        let err = parse_upload_response(b"<RECEPCIONDTE></RECEPCIONDTE>").expect_err("no status");
+        assert!(matches!(err, Error::Xml(_)));
+    }
+
+    #[test]
+    fn test_has_root_signature() {
+        assert!(has_root_signature(
+            b"<EnvioDTE><SetDTE/><Signature>x</Signature></EnvioDTE>\n"
+        ));
+        assert!(has_root_signature(
+            b"<EnvioDTE><SetDTE/><ds:Signature>x</ds:Signature>\n</EnvioDTE>"
+        ));
+        // Inner DTE signatures inside SetDTE do not sign the envelope.
+        assert!(!has_root_signature(
+            b"<EnvioDTE><SetDTE><DTE><Signature>x</Signature></DTE></SetDTE></EnvioDTE>"
+        ));
+        assert!(!has_root_signature(b"<xml/>"));
+        assert!(!has_root_signature(b""));
+        assert!(!has_root_signature(&[0xff, 0xfe]));
     }
 
     #[test]

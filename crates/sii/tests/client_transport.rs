@@ -175,7 +175,11 @@ fn test_client_full_flow_success() -> TestResult {
     envio.set_signed_xml(signed_envio_xml);
 
     // Step 3: Upload envelope and receive TrackId
-    let track_id = client.enviar(&envio, &token)?;
+    let track_id = client
+        .enviar(&envio, &token)?
+        .track_id()
+        .cloned()
+        .ok_or("upload must be received")?;
     assert_eq!(track_id.as_str(), "987654321");
     assert_eq!(track_id.as_u64(), Some(987_654_321));
 
@@ -296,8 +300,12 @@ fn test_status_en_proceso_intermediate() -> TestResult {
     Ok(())
 }
 
+/// Minimal envelope whose root ends with its enveloped signature (structure only).
+const SIGNED_ENVELOPE_PLACEHOLDER: &[u8] =
+    b"<EnvioDTE><SetDTE ID=\"SetDoc\"/><Signature><SignatureValue>x</SignatureValue></Signature></EnvioDTE>";
+
 #[test]
-fn test_upload_rejection_returns_err() {
+fn test_upload_rejection_is_domain_value() -> TestResult {
     let transport = MemoryTransport::new();
     let ambiente = Ambiente::Certificacion;
 
@@ -312,20 +320,55 @@ fn test_upload_rejection_returns_err() {
     );
 
     let client = SiiClient::new(ambiente, transport);
-    let rut = Rut::parse("76.086.428-5").unwrap();
+    let rut = Rut::parse("76.086.428-5")?;
     let token = sii::auth::Token::new("INVALID_TOKEN");
 
-    let err = client
-        .enviar_raw(rut, rut, b"<xml></xml>", &token)
-        .expect_err("upload should fail");
+    // ADR-04 / TASK-FIX-10: STATUS != 0 is Ok(Rechazado), not Error::Transport.
+    let resultado = client.enviar_raw(rut, rut, SIGNED_ENVELOPE_PLACEHOLDER, &token)?;
+    let rechazo = resultado.rechazo().ok_or("upload must be rejected")?;
+    assert_eq!(rechazo.status, "5");
+    assert_eq!(rechazo.glosa, "Token no autenticado o sesion caducada");
+    assert!(resultado.track_id().is_none());
+    Ok(())
+}
 
-    match err {
-        Error::Transport(msg) => {
-            assert!(msg.contains("status 5"));
-            assert!(msg.contains("Token no autenticado"));
-        }
-        other => panic!("expected Error::Transport, got {other:?}"),
-    }
+#[test]
+fn test_upload_transport_failure_is_err() -> TestResult {
+    // No handler registered: the transport itself fails.
+    let client = SiiClient::new(Ambiente::Certificacion, MemoryTransport::new());
+    let rut = Rut::parse("76.086.428-5")?;
+    let token = sii::auth::Token::new("TOKEN");
+    let err = client
+        .enviar_raw(rut, rut, SIGNED_ENVELOPE_PLACEHOLDER, &token)
+        .expect_err("transport must fail");
+    assert!(matches!(err, Error::Transport(_)));
+    Ok(())
+}
+
+#[test]
+fn test_enviar_unsigned_envelope_sends_nothing() -> TestResult {
+    let client = SiiClient::new(Ambiente::Certificacion, MemoryTransport::new());
+    let token = sii::auth::Token::new("TOKEN");
+    let rut_emisor = Rut::parse("76.086.428-5")?;
+    let rut_envia = Rut::parse("11.111.111-1")?;
+    let resol_date = time::Date::from_calendar_date(2024, time::Month::January, 1)?;
+    let (signer, cert) = test_signer_and_cert()?;
+    let signed_dte = sign_dte(&test_factura_afecta(201)?.to_xml()?, &signer, &cert)?;
+    let mut envio = EnvioDte::nuevo(rut_emisor, rut_envia, resol_date, 0);
+    envio.agregar(TipoDte::FacturaAfecta, &signed_dte)?;
+
+    assert_eq!(client.enviar(&envio, &token), Err(Error::EnvioSinFirma));
+    let unsigned = envio.to_xml(&test_clock()?)?;
+    assert_eq!(
+        client.enviar_raw(rut_envia, rut_emisor, &unsigned, &token),
+        Err(Error::EnvioSinFirma)
+    );
+    assert_eq!(
+        client.enviar_raw(rut_envia, rut_emisor, b"<xml></xml>", &token),
+        Err(Error::EnvioSinFirma)
+    );
+    assert!(client.transport().requests().is_empty());
+    Ok(())
 }
 
 #[test]

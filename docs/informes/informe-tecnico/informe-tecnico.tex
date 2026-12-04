@@ -542,6 +542,7 @@ de tablas, las estructuras de datos en memoria y los documentos XML que el SDK p
 \texttt{TrackId} & \emph{newtype} sobre \texttt{String} & \texttt{<TRACKID>}. \\
 \texttt{DetalleEnvio} & \texttt{track\_id}, \texttt{estado}, \texttt{glosa}, \texttt{tipo\_docto}, \texttt{informados}, \texttt{aceptados}, \texttt{rechazados}, \texttt{reparos}, \texttt{num\_atencion}, \texttt{raw\_xml} & Respuesta de \texttt{QueryEstUp}. \\
 \texttt{EstadoEnvio} & \texttt{Aceptado(DetalleEnvio)}, \texttt{Rechazado(DetalleEnvio)}, \texttt{EnProceso(DetalleEnvio)} & Valor de dominio (ADR-04). \\
+\texttt{ResultadoUpload} & \texttt{Recibido(TrackId)}, \texttt{Rechazado(RechazoUpload\{status, glosa\})} & \texttt{<RECEPCIONDTE><STATUS>}; valor de dominio (ADR-04). \\
 \texttt{LibroCompraVenta} & carátula, detalles, totales manuales opcionales, \texttt{envio\_id} & \texttt{<LibroCompraVenta>} (\texttt{LibroCV\_v10.xsd}) con \texttt{<EnvioLibro ID="...">}. \\
 \texttt{CaratulaLibro} & RUT emisor y RUT envía, período, fecha y número de resolución, operación, tipo de libro, tipo de envío, folio de notificación & \texttt{<Caratula>}. \\
 \texttt{DetalleLibro} & tipo, número, anulado, tasa, fecha, RUT y razón social de la contraparte, montos exento, neto, IVA y total & \texttt{<Detalle>}. \\
@@ -550,11 +551,12 @@ de tablas, las estructuras de datos en memoria y los documentos XML que el SDK p
 
 \subsection{Errores}
 
-\texttt{sii::Error} (\texttt{crates/sii/src/error.rs}) tiene 14 variantes: \texttt{InvalidRut},
+\texttt{sii::Error} (\texttt{crates/sii/src/error.rs}) tiene 15 variantes: \texttt{InvalidRut},
 \texttt{InvalidMonto(String)}, \texttt{InvalidTipoDte(u16)}, \texttt{InvalidAmbiente(String)},
 \texttt{FolioOutOfRange\{folio, min, max\}}, \texttt{CafSignature(String)}, \texttt{InvalidCaf(String)},
 \texttt{DteValidation(String)}, \texttt{Xml(String)}, \texttt{InvalidDate(String)},
-\texttt{Crypto(String)}, \texttt{Signature(String)}, \texttt{Auth(String)} y
+\texttt{Crypto(String)}, \texttt{Signature(String)}, \texttt{Auth(String)},
+\texttt{EnvioSinFirma} (el sobre no trae su firma y no se sube nada) y
 \texttt{Transport(String)}. Deriva \texttt{Debug}, \texttt{PartialEq}, \texttt{Eq} y
 \texttt{Clone}, lo que permite comparar errores en pruebas.
 
@@ -571,7 +573,7 @@ simulador y la línea de comandos. La documentación de referencia se genera con
 \texttt{crates/sii/src/lib.rs} re-exporta en la raíz los tipos más usados, de modo que
 \texttt{use sii::\{Rut, Monto, FacturaAfectaBuilder, SiiClient\}} funciona sin rutas largas:
 \texttt{auth::\{RespuestaSemilla, RespuestaToken, Semilla, SolicitudToken, Token, firmar\_semilla\}},
-\texttt{caf::Caf}, \texttt{client::\{DetalleEnvio, EstadoEnvio, SiiClient, TrackId\}},
+\texttt{caf::Caf}, \texttt{client::\{DetalleEnvio, EstadoEnvio, RechazoUpload, ResultadoUpload, SiiClient, TrackId\}},
 \texttt{codes::\{Ambiente, TipoDte\}}, los modelos y \emph{builders} de \texttt{dte},
 \texttt{envio::\{EnvioBoleta, EnvioDte, RUT\_RECEPTOR\_SII\}}, \texttt{error::\{Error, Result\}},
 los tipos de \texttt{libro}, las funciones y tipos de \texttt{signature}, \texttt{ted::\{Dd, Ted\}},
@@ -641,8 +643,13 @@ let sobre = envio.firmar(&clock, &identidad, &identidad,
 
 let client = SiiClient::new(Ambiente::Certificacion, transport);
 let token = client.obtener_token(&identidad, &identidad)?;
-let track_id = client.enviar(&envio.with_signed_xml(sobre), &token)?;
-let estado = client.estado(track_id, &token)?;   // Aceptado | Rechazado | EnProceso
+// Sin firma: Err(Error::EnvioSinFirma) y no se sube nada.
+match client.enviar(&envio.with_signed_xml(sobre), &token)? {
+    ResultadoUpload::Recibido(track_id) => {
+        let estado = client.estado(track_id, &token)?; // Aceptado | Rechazado | EnProceso
+    }
+    ResultadoUpload::Rechazado(r) => { /* r.status, r.glosa */ }
+}   // Aceptado | Rechazado | EnProceso
 \end{lstlisting}
 
 \subsection{Servicios web del SII consumidos}
@@ -657,7 +664,7 @@ let estado = client.estado(track_id, &token)?;   // Aceptado | Rechazado | EnPro
 \endfoot
 \texttt{/DTEWS/CrSeed.jws} & GET & Sin cuerpo. & \texttt{SII:RESPUESTA} con \texttt{ESTADO 00} y \texttt{SEMILLA}. \\
 \texttt{/DTEWS/GetTokenFromSeed.jws} & POST & \texttt{<getToken><item><Semilla>} firmado; \texttt{Content-Type: application/xml; charset=UTF-8}. & \texttt{TOKEN}, o \texttt{ESTADO} distinto de \texttt{00} como error. \\
-\texttt{/cgi\_dte/UPL/DTEUpload} & POST & \texttt{multipart/form-data} con \texttt{rutSender}, \texttt{dvSender}, \texttt{rutCompany}, \texttt{dvCompany} y \texttt{archivo}; \texttt{Cookie: TOKEN=...}. & \texttt{RECEPCIONDTE} con \texttt{STATUS 0} y \texttt{TRACKID}; otro \texttt{STATUS} es \texttt{Error::Transport}. \\
+\texttt{/cgi\_dte/UPL/DTEUpload} & POST & \texttt{multipart/form-data} con \texttt{rutSender}, \texttt{dvSender}, \texttt{rutCompany}, \texttt{dvCompany} y \texttt{archivo}; \texttt{Cookie: TOKEN=...}. & \texttt{RECEPCIONDTE} con \texttt{STATUS 0} y \texttt{TRACKID}; otro \texttt{STATUS} es el valor \texttt{ResultadoUpload::Rechazado(RechazoUpload\{status, glosa\})} (ADR-04). Antes de enviar se exige que el sobre termine con su \texttt{<Signature>}; si no, \texttt{Error::EnvioSinFirma} sin petición. \\
 \texttt{/DTEWS/QueryEstUp.jws} & POST & Sobre SOAP \texttt{getEstUp} con \texttt{Rut}, \texttt{Dv}, \texttt{TrackId} y \texttt{Token}; \texttt{SOAPAction: ""}. & \texttt{getEstUpReturn} escapado con \texttt{ESTADO}, \texttt{GLOSA}, contadores; clasificado en \texttt{EstadoEnvio}. \\
 \end{longtable}
 

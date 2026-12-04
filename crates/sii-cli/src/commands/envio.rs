@@ -7,7 +7,7 @@ use crate::commands::xml_utils::{extract_tag_text, write_output};
 use crate::error::CliError;
 use crate::output::{print_human, print_json};
 use sii::auth::Token;
-use sii::client::SiiClient;
+use sii::client::{ResultadoUpload, SiiClient};
 use sii::codes::{Ambiente, TipoDte};
 use sii::dte::parse_date;
 use sii::envio::{EnvioBoleta, EnvioDte};
@@ -70,9 +70,21 @@ pub(crate) fn run_envio_enviar(
     };
 
     // Upload envelope
-    let track_id = client
+    let resultado = client
         .enviar_raw(rut_envia, rut_emisor, &envelope_bytes, &token)
-        .map_err(|e| CliError::Transport(format!("falló la subida del sobre: {e}")))?;
+        .map_err(|e| match e {
+            sii::Error::EnvioSinFirma => CliError::Signature(e),
+            other => CliError::Transport(format!("falló la subida del sobre: {other}")),
+        })?;
+    let track_id = match resultado {
+        ResultadoUpload::Recibido(track_id) => track_id,
+        ResultadoUpload::Rechazado(rechazo) => {
+            return Err(CliError::Transport(format!(
+                "el SII rechazó la subida del sobre (STATUS {}): {}",
+                rechazo.status, rechazo.glosa
+            )));
+        }
+    };
 
     if is_json {
         let payload = serde_json::json!({

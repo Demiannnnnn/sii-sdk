@@ -126,7 +126,7 @@ pub mod types;
 
 pub use auth::{RespuestaSemilla, RespuestaToken, Semilla, SolicitudToken, Token, firmar_semilla};
 pub use caf::Caf;
-pub use client::{DetalleEnvio, EstadoEnvio, SiiClient, TrackId};
+pub use client::{DetalleEnvio, EstadoEnvio, RechazoUpload, ResultadoUpload, SiiClient, TrackId};
 pub use codes::{Ambiente, TipoDte};
 pub use dte::{
     BoletaBuilder, BoletaExentaBuilder, CdgItem, Chofer, Detalle, Dte, DteTimbrado, Emisor,
