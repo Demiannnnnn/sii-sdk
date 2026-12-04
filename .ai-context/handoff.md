@@ -39,3 +39,8 @@ Léelo al retomar en otra sesión o equipo. Resumen vivo del estado y la forma d
 - RSA-SHA1 para el TED y la semilla es exigencia del SII (no es elección de seguridad del SDK): no "mejorar" a
   SHA-256 ahí. La firma del DTE/Envío sí usa el algoritmo que el SII acepte (ver `docs/md/dte-spec.md`).
 - Certificación real contra el SII: la hace el dueño (CERT-01); nunca se automatiza con secretos reales.
+
+## Sesión 2026-12-04 (Claude en el PC Arch, sin agy/kiro; cuota semanal agotada)
+
+- Integradas: HDOC-02 (informe técnico y de diagramas) y **FIX-10** (`enviar` ya no sube sobres sin firma: `Error::EnvioSinFirma`; rechazo del upload como `ResultadoUpload::Rechazado`). **Rompe API (0.x)**: documentado en `CHANGELOG.md` y `public-api.md`; considerar antes de publicar.
+- Pendiente: DOCS-02 (`.puml`/`public-api.md` contra la API real; incluye `secuencia-emision-envio.puml` y `clases-dominio.puml` que aún muestran `Ok(TrackId)`; requiere PlantUML para regenerar). Hallazgos HDOC-02 sin tarea aún: boleta 39 suma IVA sobre netos (validar en CERT-99), CI con `stable` sin fijar, `tracing` sin uso, fixtures duplicados.
