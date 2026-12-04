@@ -1,0 +1,1385 @@
+% informe-tecnico.tex — Informe técnico de sii-sdk (TASK-HDOC-02).
+% Compilar con docs/build-docs.sh (tectonic -> PDF, pandoc -> DOCX).
+% Todas las cifras (versiones, rutas, cantidades de pruebas, líneas de código) se obtuvieron
+% leyendo el repositorio en la rama develop-AGENTS al 2026-12-04.
+\documentclass{../../plantilla/raysac-informe}
+
+\producto{sii-sdk}
+\titulo{Informe técnico}
+\titulocorto{Informe técnico}
+\version{0.1.0}
+\fecha{2026-12-04}
+\clasificacion{Público}
+\autor{raysac}
+
+\begin{document}
+
+\portada
+
+\begin{controlversiones}
+  \cvfila{1.0}{2026-12-04}{raysac}{Versión inicial (TASK-HDOC-02): informe técnico completo del workspace sii-sdk 0.1.0.}
+\end{controlversiones}
+\clearpage
+
+\preliminares
+
+\setlength{\emergencystretch}{3em}
+
+% =====================================================================
+\section{Resumen ejecutivo}
+\label{sec:resumen}
+
+\textbf{sii-sdk} es un kit de desarrollo (SDK) no oficial, escrito en Rust, para emitir
+Documentos Tributarios Electrónicos (DTE) ante el Servicio de Impuestos Internos (SII) de Chile.
+El repositorio es un \emph{workspace} Cargo con tres crates, todos en la versión
+\texttt{0.1.0}:
+
+\begin{itemize}
+  \item \texttt{sii} (biblioteca, \texttt{crates/sii}): núcleo \emph{sans-IO} que modela los DTE
+        (tipos 33, 34, 39, 41, 52, 56 y 61), lee y valida la autorización de folios (CAF), genera
+        el timbre electrónico (TED) firmado con RSA-SHA1, firma documentos con XMLDSig, arma
+        los sobres \texttt{EnvioDTE}/\texttt{EnvioBOLETA}, genera el libro de compra/venta (IECV) y
+        habla con los servicios web del SII mediante un \texttt{Transport} inyectable.
+  \item \texttt{sii-sim} (biblioteca y binario \texttt{sii-sim}, \texttt{crates/sii-sim}): simulador
+        local de los cuatro servicios web del SII que usa el SDK (semilla, token, carga de envíos y
+        consulta de estado), en memoria o como servidor HTTP que solo escucha en \texttt{127.0.0.1}.
+  \item \texttt{sii-cli} (binario \texttt{sii}, \texttt{crates/sii-cli}): herramienta de línea de
+        comandos para construir, timbrar y firmar DTE, enviar sobres, consultar estados y generar
+        libros, contra el simulador o contra el SII.
+\end{itemize}
+
+Estado al 2026-12-04: las 15 tareas de código planificadas en \texttt{tasks/README.md} están
+integradas en la rama \texttt{develop-AGENTS} (INFRA-01 a DOCS-01, más HDOC-01 de documentación).
+Quedan pendientes la certificación real contra el ambiente \emph{maullin} del SII (CERT-99, manual del
+dueño), la publicación en crates.io (manual del dueño, \texttt{docs/md/release.md}) y los informes
+HDOC-03 y HDOC-04. El código fuente suma 13.781 líneas de Rust en \texttt{src/} y 4.097 líneas en
+\texttt{tests/} (17.878 en total), con 146 funciones de prueba \texttt{\#[test]} (3 de ellas
+basadas en propiedades con \texttt{proptest}) y 14 ejemplos de documentación compilados como
+\emph{doc-tests}.
+
+Principios de diseño que el código respeta y que este informe verifica módulo por módulo:
+núcleo sin E/S ni reloj del sistema (ADR-01), firma inyectada mediante los \emph{traits}
+\texttt{Signer} y \texttt{Certificate} (ADR-02), XML exacto comparado contra \emph{fixtures} (ADR-03),
+el rechazo del SII como valor de dominio y no como error (ADR-04), material criptográfico de prueba
+autogenerado (ADR-05), PDF417 fuera del núcleo (ADR-06) y ambiente explícito sin valor por omisión
+(ADR-07). Se prohíbe \texttt{unsafe} y se niegan \texttt{unwrap}, \texttt{expect} y \texttt{panic}
+mediante \emph{lints} del workspace.
+
+\begin{nota}
+Este informe describe lo que \textbf{existe en el código}. Donde la documentación de diseño
+(\texttt{.ai-context/public-api.md}) o los diagramas de HDOC-01 describen una API objetivo distinta
+de la implementada, se indica explícitamente (sección~\ref{sec:deuda}).
+\end{nota}
+
+% =====================================================================
+\section{Problema y alcance}
+\label{sec:alcance}
+
+\subsection{Problema}
+
+En Chile, los contribuyentes autorizados emiten facturas, boletas, notas y guías como documentos XML
+con la estructura que define el SII. Cada documento debe llevar un folio autorizado por el SII
+(CAF), un timbre electrónico firmado con la llave del CAF y una firma digital XMLDSig hecha con el
+certificado del emisor; luego se agrupa en un sobre firmado, se sube al SII con un token de sesión y
+se consulta su estado. Implementar esta cadena correctamente exige canonicalización XML exacta,
+criptografía RSA, el manejo de dos ambientes (certificación y producción) y reglas tributarias
+(IVA, referencias obligatorias). sii-sdk encapsula esa cadena en una biblioteca reutilizable por el
+ecosistema raysac, en particular por \texttt{rework-sistema-facturacion}.
+
+\subsection{Cadena de confianza que implementa}
+
+Según \texttt{.ai-context/domain.md} §1: el SII autoriza rangos de folios (CAF) $\rightarrow$ el
+emisor arma el DTE con un folio de ese rango $\rightarrow$ calcula el TED y lo firma con la llave del
+CAF $\rightarrow$ firma el DTE completo con su certificado digital $\rightarrow$ agrupa los DTE en un
+envío firmado $\rightarrow$ lo sube al SII $\rightarrow$ consulta el estado.
+
+\subsection{Dentro del alcance}
+
+\begin{itemize}
+  \item Tipos de DTE 33, 34, 39, 41, 52, 56 y 61 (\texttt{crates/sii/src/codes.rs}).
+  \item Parseo y validación del CAF, timbre TED con datos para el PDF417.
+  \item Firma y verificación XMLDSig \emph{enveloped} con C14N propia.
+  \item Sobres \texttt{EnvioDTE} y \texttt{EnvioBOLETA}; libro de compra/venta (IECV).
+  \item Autenticación semilla/token, carga multiparte y consulta de estado.
+  \item Carga de identidad desde PEM o PKCS\#12 (feature \texttt{pkcs12}).
+  \item Simulador local y CLI.
+\end{itemize}
+
+\subsection{Fuera del alcance}
+
+Tomado de \texttt{.ai-context/domain.md} §2 y §5:
+\begin{itemize}
+  \item No es un sistema de facturación: no maneja clientes, inventario ni contabilidad.
+  \item No genera el PDF ni el mapa de bits del PDF417: expone los datos a codificar.
+  \item No descarga el CAF del SII: lo entrega el host.
+  \item No guarda estado ni usa base de datos: la persistencia de folios es del host.
+  \item No incluye certificados, CAF ni llaves reales.
+  \item Tipos 43, 46 y 110/111/112, y la cesión electrónica (AEC), quedan fuera del alcance inicial
+        (decisión pendiente del dueño según \texttt{.ai-context/implementation-status.md}).
+\end{itemize}
+
+% =====================================================================
+\section{Requisitos}
+\label{sec:requisitos}
+
+\subsection{Requisitos funcionales}
+
+Cada requisito funcional corresponde a una tarea de \texttt{tasks/}; la columna ``Implementación''
+indica el archivo donde vive.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{1.6cm}>{\raggedright\arraybackslash}p{6.4cm}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{3.4cm}@{}}
+\caption{Requisitos funcionales y su implementación.}\label{tab:rf}\\
+\toprule
+\textbf{ID} & \textbf{Requisito} & \textbf{Tarea} & \textbf{Implementación} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+RF-T01 & Validar RUT con dígito verificador módulo 11; montos enteros CLP con aritmética comprobada; tipos y ambientes tipados. & CORE-01 & \texttt{types.rs}, \texttt{codes.rs}, \texttt{error.rs} \\
+RF-T02 & Parsear el CAF, exponer rango, tipo, RUT y llave pública; verificar la firma \texttt{FRMA} del SII; firmar el TED sin exponer la llave privada. & CAF-01 & \texttt{caf.rs} \\
+RF-T03 & Modelar y serializar a XML las facturas 33 y 34 con cálculo de IVA. & DTE-01 & \texttt{dte.rs} \\
+RF-T04 & Boletas 39/41, guía 52 (indicador de traslado) y notas 56/61 con referencia obligatoria. & DTE-02 & \texttt{dte.rs} \\
+RF-T05 & Construir el \texttt{DD} canónico, firmarlo con RSA-SHA1 (\texttt{FRMT}) y exponer los datos del PDF417. & TED-01 & \texttt{ted.rs} \\
+RF-T06 & Firmar y verificar XMLDSig con C14N determinista; \emph{traits} \texttt{Signer}/\texttt{Certificate}. & SIG-01 & \texttt{signature.rs} \\
+RF-T07 & Armar \texttt{EnvioDTE}/\texttt{EnvioBOLETA} con carátula y \texttt{SubTotDTE}, y firmar el \texttt{SetDTE}. & ENVIO-01 & \texttt{envio.rs} \\
+RF-T08 & Obtener semilla, firmarla y canjearla por token. & AUTH-01 & \texttt{auth.rs} \\
+RF-T09 & Cliente de alto nivel (\texttt{SiiClient}) sobre un \texttt{Transport} inyectable; transporte en memoria y HTTP. & TRANSPORT-01 & \texttt{client.rs}, \texttt{transport.rs} \\
+RF-T10 & Libro de compra/venta (IECV) con totales por tipo y firma. & LIBRO-01 & \texttt{libro.rs} \\
+RF-T11 & Cargar certificado y llave desde PEM o PKCS\#12. & CERT-LOADER-01 & \texttt{cert\_loader.rs} \\
+RF-T12 & Simular los servicios web del SII con escenarios deterministas. & SIM-01 & \texttt{crates/sii-sim} \\
+RF-T13 & CLI \texttt{sii}: construir, timbrar, firmar, enviar, consultar estado, libros. & CLI-01 & \texttt{crates/sii-cli} \\
+RF-T14 & README por crate, guía de publicación, CHANGELOG. & DOCS-01 & \texttt{README.md}, \texttt{docs/md/release.md}, \texttt{CHANGELOG.md} \\
+\end{longtable}
+
+\subsection{Requisitos no funcionales}
+
+Los requisitos no funcionales son las restricciones con ID de \texttt{.ai-context/constraints.md}
+y los \emph{lints} del \texttt{Cargo.toml} raíz.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.2cm}>{\raggedright\arraybackslash}p{7.2cm}>{\raggedright\arraybackslash}p{4.6cm}@{}}
+\caption{Requisitos no funcionales (restricciones con ID).}\label{tab:rnf}\\
+\toprule
+\textbf{ID} & \textbf{Restricción} & \textbf{Cómo se verifica} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+DTE-01 & XML de cada tipo idéntico a su \emph{fixture}. & \texttt{tests/dte\_model.rs} contra \texttt{tests/fixtures/dte-*.xml}. \\
+DTE-02 & IVA 19\,\% en afectos; sin IVA en exentos; referencia obligatoria en 56/61. & Validaciones de los \emph{builders} en \texttt{dte.rs}. \\
+DTE-03 & Dinero en enteros CLP, nunca \texttt{f64}. & Tipo \texttt{Monto(i64)}; lint \texttt{float\_arithmetic = "deny"}. \\
+DTE-04 & RUT validado al construirse. & \texttt{Rut::new}, \texttt{Rut::parse}; pruebas \texttt{proptest}. \\
+CAF-01 & CAF validado; folio fuera de rango es error. & \texttt{Caf::verificar\_folio}, \texttt{Error::FolioOutOfRange}. \\
+TED-01/02 & \texttt{DD} con los diez campos exigidos; \texttt{FRMT} RSA-SHA1; PDF417 = \texttt{<TED>} serializado. & \texttt{tests/ted.rs} contra \texttt{dd-33.xml} y \texttt{ted-33.xml}. \\
+SIG-01..03 & XMLDSig determinista; verificación real; el núcleo no abre archivos. & \texttt{tests/signature.rs}; \texttt{cert\_loader} detrás de feature. \\
+API-01 & El núcleo compila sin features por omisión. & CI: \texttt{cargo clippy -p sii --no-default-features}. \\
+API-02 & Rechazo, aceptación y proceso son valores, no errores. & \texttt{EstadoEnvio}; \texttt{client::classify\_estado}. \\
+SEC-01..03 & Sin secretos en el repo, ni en logs, ni en \texttt{Debug}; secretos de la CLI por variable de entorno. & \texttt{.gitignore}; \texttt{Debug} manual en \texttt{Caf}, \texttt{Ted}, \texttt{Token}, \texttt{SiiIdentity}; \texttt{SII\_CERT\_PASSWORD}. \\
+LEG-01 & No copiar código de LibreDTE ni de otras bibliotecas. & Revisión; licencia MIT OR Apache-2.0. \\
+QA-01..03 & Sin red ni secretos reales en pruebas; pruebas con comportamiento real; hora inyectada. & \texttt{MemoryTransport}, \texttt{sii-sim}, \texttt{Clock}/\texttt{ManualClock}. \\
+Lints & \texttt{unsafe\_code = "forbid"}, \texttt{missing\_docs = "deny"}, \texttt{clippy::all = "deny"}, \texttt{unwrap\_used}, \texttt{expect\_used}, \texttt{panic}, \texttt{indexing\_slicing}, \texttt{print\_stdout} en \texttt{deny}. & \texttt{[workspace.lints]} del \texttt{Cargo.toml}; CI con \texttt{-D warnings}. \\
+\end{longtable}
+
+% =====================================================================
+\section{Arquitectura}
+\label{sec:arquitectura}
+
+\subsection{Contexto (C4 nivel 1)}
+
+La figura~\ref{fig:contexto} muestra a sii-sdk entre el software emisor (host), el SII, la
+autoridad certificadora que emite el certificado del contribuyente y el portal del SII del cual el
+contribuyente descarga el CAF. El SDK no habla con la autoridad certificadora ni con el portal: el
+emisor entrega certificado y CAF al host, y el host al SDK.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth,height=0.42\textheight,keepaspectratio]{contexto.png}
+  \caption{Contexto del sistema (C4 nivel 1). Fuente: \texttt{docs/diagramas/fuentes/contexto.puml}.}
+  \label{fig:contexto}
+\end{figure}
+
+\subsection{Componentes (C4 niveles 2 y 3)}
+
+La figura~\ref{fig:componentes} muestra los tres crates y los módulos de \texttt{sii}. Las
+dependencias reales entre módulos, obtenidas de las sentencias \texttt{use} de
+\texttt{crates/sii/src}, son:
+
+\begin{itemize}
+  \item \texttt{types} y \texttt{codes} no dependen de otros módulos salvo \texttt{error}.
+  \item \texttt{caf} usa \texttt{codes}, \texttt{types} y el \emph{trait} \texttt{signature::Signer}
+        (el CAF implementa \texttt{Signer}).
+  \item \texttt{ted} usa \texttt{caf}, \texttt{dte} (formato de fechas) y \texttt{types}.
+  \item \texttt{dte} usa \texttt{caf}, \texttt{ted}, \texttt{types} y \texttt{codes}.
+  \item \texttt{signature} usa \texttt{codes} (selección de algoritmo por ambiente).
+  \item \texttt{envio} y \texttt{libro} usan \texttt{signature::sign\_targeting\_before}; \texttt{libro}
+        además usa \texttt{dte}.
+  \item \texttt{auth} usa \texttt{signature::sign\_enveloped}.
+  \item \texttt{client} usa \texttt{auth}, \texttt{envio}, \texttt{transport}, \texttt{codes} y \texttt{types}.
+  \item \texttt{cert\_loader} (feature \texttt{pkcs12}) usa \texttt{signature} y \texttt{codes}.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth,height=0.55\textheight,keepaspectratio]{componentes.png}
+  \caption{Componentes del workspace. Fuente: \texttt{docs/diagramas/fuentes/componentes.puml}.}
+  \label{fig:componentes}
+\end{figure}
+
+\subsection{Capas y responsabilidades}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{6.2cm}>{\raggedright\arraybackslash}p{5.2cm}@{}}
+\caption{Capas del crate \texttt{sii} (de \texttt{.ai-context/architecture.md} §4, contrastado con el código).}\label{tab:capas}\\
+\toprule
+\textbf{Capa} & \textbf{Responsabilidad} & \textbf{No hace} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+Dominio base & \texttt{Rut}, \texttt{Monto}, \texttt{TipoDte}, \texttt{Ambiente}, \texttt{Error}, \texttt{Clock}. & Red ni E/S. \\
+Folios y timbre & \texttt{Caf}, \texttt{Dd}, \texttt{Ted}. & Descargar CAF; dibujar PDF417. \\
+Documentos & Modelo \texttt{Dte} y siete \emph{builders}; \texttt{DteTimbrado}. & Firmar (lo hace \texttt{signature}). \\
+Firma & XMLDSig, C14N, \emph{traits} \texttt{Signer}/\texttt{Certificate}. & Abrir archivos de certificado. \\
+Agrupación & \texttt{EnvioDte}, \texttt{EnvioBoleta}, \texttt{LibroCompraVenta}. & Subir al SII. \\
+Comunicación & \texttt{auth}, \texttt{SiiClient}, \texttt{Transport}. & Lógica tributaria. \\
+Adaptadores opcionales & \texttt{HttpTransport} (feature \texttt{http}), \texttt{SiiIdentity} (feature \texttt{pkcs12}). & Formar parte del núcleo sin features. \\
+\end{longtable}
+
+\subsection{Modelo de clases del dominio}
+
+La figura~\ref{fig:clases} resume los tipos del dominio. Es una vista conceptual; la
+sección~\ref{sec:api} da las firmas exactas del código y la sección~\ref{sec:deuda} lista las
+diferencias del diagrama con la API real.
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=\textwidth,height=0.85\textheight,keepaspectratio]{clases-dominio.png}
+  \caption{Clases y tipos del dominio. Fuente: \texttt{docs/diagramas/fuentes/clases-dominio.puml}.}
+  \label{fig:clases}
+\end{figure}
+
+\subsection{Integración con el ecosistema}
+
+La figura~\ref{fig:ecosistema} ubica a sii-sdk entre las bibliotecas del ecosistema raysac. El
+consumidor previsto es \texttt{rework-sistema-facturacion}; según \texttt{.ai-context/handoff.md},
+la integración (y la de \texttt{f29-iva}) se hará en tareas nuevas de esos repos después de la
+publicación en crates.io, sin dependencia por git.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth,height=0.5\textheight,keepaspectratio]{ecosistema.png}
+  \caption{Integración en el ecosistema raysac. Fuente: \texttt{docs/diagramas/fuentes/ecosistema.puml}.}
+  \label{fig:ecosistema}
+\end{figure}
+
+\subsection{Decisiones de arquitectura (ADR)}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{1.6cm}>{\raggedright\arraybackslash}p{4.4cm}>{\raggedright\arraybackslash}p{8.0cm}@{}}
+\caption{Decisiones de arquitectura y su materialización en el código.}\label{tab:adr}\\
+\toprule
+\textbf{ADR} & \textbf{Decisión} & \textbf{Dónde se ve en el código} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+ADR-01 & Núcleo \emph{sans-IO}. & La red solo ocurre en \texttt{Transport::send}; la hora llega por el \emph{trait} \texttt{types::Clock} (\texttt{Dte::timbrar}, \texttt{EnvioDte::to\_xml}, \texttt{LibroCompraVenta::to\_xml}). \\
+ADR-02 & Firma inyectada. & \texttt{signature::Signer} y \texttt{signature::Certificate}; la lectura de \texttt{.pfx} vive en \texttt{cert\_loader} (feature \texttt{pkcs12}) y en \texttt{sii-cli/src/commands/cert.rs}. \\
+ADR-03 & XML exacto. & Serialización por bytes en \texttt{ted.rs} y \texttt{envio.rs}; \texttt{quick-xml::Writer} en \texttt{dte.rs}; pruebas contra \texttt{tests/fixtures}. \\
+ADR-04 & Rechazo no es error. & \texttt{client::EstadoEnvio::\{Aceptado, Rechazado, EnProceso\}}. \\
+ADR-05 & Material de prueba autogenerado. & \emph{Fixtures} de prueba ficticios; llaves RSA generadas en las pruebas. \\
+ADR-06 & PDF417 fuera del núcleo. & \texttt{Ted::pdf417\_data()} y \texttt{DteTimbrado::ted\_pdf417\_data()} devuelven bytes. \\
+ADR-07 & Ambiente explícito. & \texttt{codes::Ambiente} no implementa \texttt{Default}; la CLI exige \texttt{-{}-ambiente}. \\
+\end{longtable}
+
+% =====================================================================
+\section{Stack tecnológico}
+\label{sec:stack}
+
+Las versiones ``declaradas'' son las de \texttt{[workspace.dependencies]} del \texttt{Cargo.toml}
+raíz; las ``resueltas'' son las fijadas en \texttt{Cargo.lock}.
+
+\subsection{Lenguaje y herramientas}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{7.0cm}@{}}
+\caption{Lenguaje, toolchain e infraestructura.}\label{tab:lenguaje}\\
+\toprule
+\textbf{Pieza} & \textbf{Versión} & \textbf{Justificación} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+Rust, edición & 2024 & Edición vigente; \texttt{resolver = "3"} para resolver features por crate. \\
+MSRV (\texttt{rust-version}) & 1.85 & Primera versión estable con la edición 2024. \\
+Toolchain en CI & \texttt{stable} (\texttt{dtolnay/rust-toolchain@stable}) & No está fijada a una versión exacta (ver sección~\ref{sec:deuda}). \\
+Cargo workspace & \texttt{members = ["crates/*"]} & Tres crates que comparten versión, licencia y \emph{lints}. \\
+Licencia & MIT OR Apache-2.0 & Doble licencia habitual del ecosistema Rust; archivos \texttt{LICENSE-MIT}, \texttt{LICENSE-APACHE}, \texttt{NOTICE}. \\
+Formato y estilo & \texttt{rustfmt.toml}, \texttt{clippy.toml} & Formato y \emph{lints} uniformes, verificados en CI. \\
+GitHub Actions & \texttt{actions/checkout@v4}, \texttt{Swatinem/rust-cache@v2} & CI en Ubuntu, macOS y Windows (sección~\ref{sec:ci}). \\
+Documentación & PlantUML, tectonic, pandoc, graphviz & Generación de diagramas e informes con \texttt{docs/build-docs.sh}. \\
+\end{longtable}
+
+\subsection{Dependencias (crates)}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}p{1.6cm}>{\raggedright\arraybackslash}p{1.6cm}>{\raggedright\arraybackslash}p{2.4cm}>{\raggedright\arraybackslash}p{6.1cm}@{}}
+\caption{Dependencias del workspace con versiones declaradas y resueltas.}\label{tab:deps}\\
+\toprule
+\textbf{Crate} & \textbf{Declarada} & \textbf{Resuelta} & \textbf{Usada por} & \textbf{Por qué} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\texttt{quick-xml} & 0.37 & 0.37.5 & sii, sii-sim, sii-cli & Lectura y escritura de XML por eventos, sin DOM; permite controlar los bytes exactos que exige el SII. \\
+\texttt{rsa} & 0.9 & 0.9.10 & sii & RSA PKCS\#1 v1.5 para el TED (llave del CAF), la firma XMLDSig y la verificación de \texttt{FRMA}. \\
+\texttt{sha1} & 0.10 & 0.10.7 & sii & SHA-1 que el SII exige para el TED, la semilla y \texttt{DigestMethod} por omisión. \\
+\texttt{sha2} & 0.10 & 0.10.9 & sii & SHA-256 opcional (\texttt{SignatureAlgorithm::RsaSha256}). \\
+\texttt{x509-cert} & 0.2 & 0.2.5 & sii & Parseo del certificado X.509 para extraer la llave pública. \\
+\texttt{der} & 0.7 & 0.7.10 & sii & Decodificación DER del certificado. \\
+\texttt{pkcs8} & 0.10 & 0.10.2 & (vía \texttt{rsa}) & Llaves privadas PKCS\#8 (\texttt{rsa::pkcs8::DecodePrivateKey}). \\
+\texttt{base64} & 0.22 & 0.22.1 & sii & Codificación de firmas, \texttt{FRMT} y certificados. \\
+\texttt{p12} & 0.6.3 & 0.6.3 & sii (feature \texttt{pkcs12}) & Apertura de archivos PKCS\#12 (\texttt{.pfx}/\texttt{.p12}). \\
+\texttt{thiserror} & 2 & 2.0.21 & sii, sii-sim & Derivación de tipos de error tipados. \\
+\texttt{serde} & 1 & 1.0.229 & sii (feature \texttt{serde}), sii-sim, sii-cli & Serialización de tipos públicos, escenarios del simulador y JSON de la CLI. \\
+\texttt{serde\_json} & 1 & 1.0.154 & sii-sim, sii-cli; pruebas de sii & JSON de escenarios y salida \texttt{-{}-json}. \\
+\texttt{time} & 0.3 & 0.3.45 & sii, sii-cli & Fechas y marcas de tiempo; una sola biblioteca de fechas, sin \texttt{now()} en el núcleo. \\
+\texttt{ureq} & 2.10 & 2.12.1 & sii (feature \texttt{http}), sii-sim (feature \texttt{http}) & Cliente HTTP síncrono mínimo; con la feature \texttt{tls} usa \texttt{rustls} (resuelto 0.23.46). \\
+\texttt{clap} & 4 & 4.6.9 & sii-sim, sii-cli & Parseo de argumentos con \texttt{derive}. \\
+\texttt{proptest} & 1 & 1.11.0 & pruebas de sii & Pruebas basadas en propiedades (RUT, rango de folios). \\
+\texttt{tracing} & 0.1 & --- & ninguno & Declarada en el workspace pero no usada por ningún crate; la feature \texttt{tracing} de \texttt{sii} está vacía. \\
+\end{longtable}
+
+\subsection{Features del crate \texttt{sii}}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.2cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{8.2cm}@{}}
+\caption{Features de \texttt{crates/sii/Cargo.toml}.}\label{tab:features}\\
+\toprule
+\textbf{Feature} & \textbf{Activa} & \textbf{Efecto} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\texttt{default} & (vacía) & Núcleo \emph{sans-IO} puro (API-01). \\
+\texttt{http} & \texttt{dep:ureq} & Expone \texttt{transport::HttpTransport}. \\
+\texttt{pkcs12} & \texttt{dep:p12} & Expone el módulo \texttt{cert\_loader} con \texttt{SiiIdentity}. \\
+\texttt{serde} & \texttt{dep:serde} & Deriva \texttt{Serialize}/\texttt{Deserialize} en los tipos públicos. \\
+\texttt{tracing} & (vacía) & Reservada; hoy no instrumenta nada. \\
+\end{longtable}
+
+\texttt{sii-sim} define la feature \texttt{http} (\texttt{dep:ureq}, \texttt{sii/http}) para
+\texttt{SimTransport::Http}. \texttt{sii-cli} activa en \texttt{sii} las features \texttt{http},
+\texttt{pkcs12} y \texttt{serde}, y en \texttt{sii-sim} la feature \texttt{http}. En docs.rs se
+documentan todas las features (\texttt{[package.metadata.docs.rs] all-features = true}).
+
+% =====================================================================
+\section{Estructura del repositorio}
+\label{sec:estructura}
+
+\subsection{Árbol de alto nivel}
+
+\begin{lstlisting}[language={},numbers=none,caption={Estructura del repositorio (directorios principales).}]
+sii-sdk/
+|-- Cargo.toml / Cargo.lock      workspace, dependencias y lints
+|-- AGENTS.md, CLAUDE.md, GEMINI.md
+|-- .ai-context/                 contexto de diseno (dominio, arquitectura, restricciones)
+|-- .github/workflows/ci.yml     integracion continua
+|-- crates/
+|   |-- sii/                     biblioteca nucleo (src/, tests/, tests/fixtures/)
+|   |-- sii-sim/                 simulador (src/, tests/)
+|   `-- sii-cli/                 binario `sii` (src/, src/commands/, tests/)
+|-- docs/                        documentacion para personas (diagramas, informes, md/)
+|-- tasks/                       plan de tareas por area
+|-- tests/fixtures/              copias de dte-33..61.xml (duplican crates/sii/tests/fixtures)
+`-- tools/orchestration/         scripts de orquestacion de agentes
+\end{lstlisting}
+
+\subsection{Crate \texttt{sii}: módulo por módulo}
+
+Líneas de código contadas con \texttt{wc -l} sobre cada archivo (incluyen comentarios, documentación y
+pruebas unitarias embebidas).
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedleft\arraybackslash}p{1.1cm}>{\raggedright\arraybackslash}p{10.3cm}@{}}
+\caption{Módulos de \texttt{crates/sii/src}.}\label{tab:mod-sii}\\
+\toprule
+\textbf{Archivo} & \textbf{Líneas} & \textbf{Contenido} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\texttt{lib.rs} & 154 & Declaración de módulos, re-exportaciones de la API pública, ejemplos de uso (doc-tests) y la constante \texttt{VERSION}. \\
+\texttt{error.rs} & 73 & \texttt{enum Error} (14 variantes) y alias \texttt{Result<T>}. \\
+\texttt{types.rs} & 803 & \texttt{Rut} y \texttt{compute\_dv}; \texttt{Monto(i64)} con aritmética comprobada e IVA; \emph{trait} \texttt{Clock}, \texttt{ManualClock}; \texttt{format\_timestamp}/\texttt{parse\_timestamp}. \\
+\texttt{codes.rs} & 390 & Constantes de código SII, \texttt{TipoDte} (7 variantes) y \texttt{Ambiente} con las URL de cada servicio. \\
+\texttt{caf.rs} & 770 & \texttt{Caf}: parseo, validación del rango y de la llave, verificación de \texttt{FRMA}, firma RSA-SHA1 del TED; \texttt{find\_tag\_slice} (uso interno). \\
+\texttt{dte.rs} & 3.070 & Modelo (\texttt{IdDoc}, \texttt{Emisor}, \texttt{Receptor}, \texttt{Totales}, \texttt{Encabezado}, \texttt{Detalle}, \texttt{CdgItem}, \texttt{Referencia}, \texttt{Transporte}, \texttt{Chofer}, \texttt{Dte}, \texttt{DteTimbrado}), siete \emph{builders}, validaciones y serialización XML. \\
+\texttt{ted.rs} & 809 & \texttt{Dd}, \texttt{DdBuilder}, \texttt{Ted}: \texttt{DD} canónico, \texttt{FRMT}, parseo y verificación, datos PDF417. \\
+\texttt{signature.rs} & 1.352 & \emph{Traits} \texttt{Signer} y \texttt{Certificate}, \texttt{X509Certificate}, \texttt{DigestAlgorithm}, \texttt{SignatureAlgorithm}, \texttt{SignatureOptions}, C14N, \texttt{sign}, \texttt{sign\_dte}, \texttt{sign\_enveloped}, \texttt{sign\_targeting\_before}, \texttt{verify}, \texttt{verify\_by\_reference}. \\
+\texttt{envio.rs} & 303 & \texttt{EnvioDte}, \texttt{EnvioBoleta} (generados por la macro \texttt{envelope\_impl!}), carátula, \texttt{SubTotDTE}, firma del \texttt{SetDTE}; constante \texttt{RUT\_RECEPTOR\_SII}. \\
+\texttt{libro.rs} & 1.004 & IECV: \texttt{TipoOperacion}, \texttt{TipoLibro}, \texttt{TipoEnvio}, \texttt{PeriodoTributario}, \texttt{CaratulaLibro}, \texttt{DetalleLibro}, \texttt{TotalesPeriodo}, \texttt{LibroCompraVenta}. \\
+\texttt{auth.rs} & 462 & \texttt{Semilla}, \texttt{Token}, \texttt{SolicitudToken}, \texttt{RespuestaSemilla}, \texttt{RespuestaToken}, \texttt{firmar\_semilla}. \\
+\texttt{client.rs} & 745 & \texttt{SiiClient<T>}, \texttt{TrackId}, \texttt{DetalleEnvio}, \texttt{EstadoEnvio}; cuerpo multiparte, sobre SOAP, parseo de respuestas y clasificación de estado. \\
+\texttt{transport.rs} & 485 & \texttt{Method}, \texttt{Request}, \texttt{Response}, \emph{trait} \texttt{Transport}, \texttt{MemoryTransport}, \texttt{HttpTransport} (feature \texttt{http}). \\
+\texttt{cert\_loader.rs} & 186 & \texttt{SiiIdentity} (feature \texttt{pkcs12}): \texttt{new}, \texttt{from\_pem}, \texttt{from\_pkcs12}. \\
+\midrule
+\textbf{Total} & \textbf{10.606} & \\
+\end{longtable}
+
+\subsection{Crate \texttt{sii-sim}}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedleft\arraybackslash}p{1.1cm}>{\raggedright\arraybackslash}p{10.3cm}@{}}
+\caption{Módulos de \texttt{crates/sii-sim/src}.}\label{tab:mod-sim}\\
+\toprule
+\textbf{Archivo} & \textbf{Líneas} & \textbf{Contenido} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\texttt{lib.rs} & 46 & Re-exportaciones y \texttt{VERSION}. \\
+\texttt{main.rs} & 107 & Binario \texttt{sii-sim}: opciones \texttt{-{}-listen}, \texttt{-{}-scenario}, \texttt{-{}-scenario-file}, \texttt{-{}-quiet}. \\
+\texttt{error.rs} & 44 & \texttt{SimError}: \texttt{Io}, \texttt{Json}, \texttt{Sii}, \texttt{NonLoopbackAddress}, \texttt{InvalidRequest}, \texttt{LockPoisoned}, \texttt{Http}. \\
+\texttt{scenario.rs} & 255 & \texttt{Scenario} (6 variantes), \texttt{TrackStatusConfig}, \texttt{ScenarioConfig} (JSON). \\
+\texttt{simulator.rs} & 480 & \texttt{SiiSimulator} (enrutamiento por sufijo de URL, registro de solicitudes y cargas), \texttt{SimulatedUpload}. \\
+\texttt{transport.rs} & 104 & \texttt{SimTransport::\{Direct, Http\}} que implementa \texttt{sii::Transport}. \\
+\texttt{http.rs} & 275 & \texttt{HttpServer} (solo \emph{loopback}), \texttt{HttpServerHandle}, parseo HTTP/1.1 mínimo. \\
+\midrule
+\textbf{Total} & \textbf{1.311} & \\
+\end{longtable}
+
+\subsection{Crate \texttt{sii-cli}}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedleft\arraybackslash}p{1.1cm}>{\raggedright\arraybackslash}p{9.3cm}@{}}
+\caption{Módulos de \texttt{crates/sii-cli/src}.}\label{tab:mod-cli}\\
+\toprule
+\textbf{Archivo} & \textbf{Líneas} & \textbf{Contenido} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\texttt{main.rs} & 64 & Entrada; despacha subcomandos; código de salida 1 ante error. \\
+\texttt{args.rs} & 433 & Definición \texttt{clap} de \texttt{dte build|timbrar|firmar}, \texttt{envio enviar|estado}, \texttt{libro build}. \\
+\texttt{error.rs} & 89 & \texttt{CliError}, incluida la falta de \texttt{SII\_CERT\_PASSWORD}. \\
+\texttt{output.rs} & 37 & Salida de texto o JSON (\texttt{-{}-json}). \\
+\texttt{commands/dte.rs} & 485 & Construcción (JSON o argumentos), timbraje y firma. \\
+\texttt{commands/envio.rs} & 293 & Envío y consulta de estado. \\
+\texttt{commands/libro.rs} & 285 & Libro de compra/venta. \\
+\texttt{commands/cert.rs} & 103 & Carga de la identidad desde \texttt{.p12}/\texttt{.pfx}/\texttt{.pem}. \\
+\texttt{commands/transport.rs} & 37 & Selección de transporte: SII real, simulador en memoria o simulador HTTP. \\
+\texttt{commands/xml\_utils.rs} & 30 & Utilidades XML. \\
+\texttt{commands/mod.rs} & 8 & Módulos de comandos. \\
+\midrule
+\textbf{Total} & \textbf{1.864} & \\
+\end{longtable}
+
+\subsection{Pruebas y \emph{fixtures}}
+
+Los archivos de prueba de integración están en \texttt{crates/*/tests/} (4.097 líneas en total). Los
+\emph{fixtures} de \texttt{crates/sii/tests/fixtures/} son: \texttt{caf-33.xml}, \texttt{dd-33.xml},
+\texttt{ted-33.xml}, \texttt{dte-33.xml}, \texttt{dte-33-signed.xml}, \texttt{dte-34.xml},
+\texttt{dte-39.xml}, \texttt{dte-41.xml}, \texttt{dte-52.xml}, \texttt{dte-56.xml},
+\texttt{dte-61.xml}, \texttt{libro-venta.xml}, \texttt{semilla-resp-ok.xml},
+\texttt{semilla-resp-error.xml}, \texttt{token-resp-ok.xml}, \texttt{token-resp-error.xml},
+\texttt{sii-test-pubkey.pub} y \texttt{test-cert.txt}. Todos son ficticios (ADR-05).
+
+% =====================================================================
+\section{Modelo de datos}
+\label{sec:datos}
+
+\begin{nota}
+sii-sdk \textbf{no tiene base de datos}: no hay migraciones, tablas ni esquema persistente. Es una
+biblioteca \emph{sans-IO}; la persistencia (folios usados, DTE emitidos, \emph{track IDs}) es
+responsabilidad del host (\texttt{.ai-context/domain.md} §5). Por eso esta sección describe, en lugar
+de tablas, las estructuras de datos en memoria y los documentos XML que el SDK produce y consume.
+\end{nota}
+
+\subsection{Estructuras del documento (DTE)}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.4cm}>{\raggedright\arraybackslash}p{6.6cm}>{\raggedright\arraybackslash}p{5.0cm}@{}}
+\caption{Estructuras de \texttt{crates/sii/src/dte.rs} y su elemento XML.}\label{tab:datos-dte}\\
+\toprule
+\textbf{Tipo Rust} & \textbf{Campos (tipo)} & \textbf{Elemento XML / reglas} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\texttt{Dte} & \texttt{id: String}, \texttt{encabezado: Encabezado}, \texttt{detalles: Vec<Detalle>}, \texttt{referencias: Vec<Referencia>} & \texttt{<DTE version="1.0"><Documento ID="...">}. ID por omisión \texttt{F\{folio\}T\{tipo\}}. \\
+\texttt{Encabezado} & \texttt{id\_doc}, \texttt{emisor}, \texttt{receptor}, \texttt{transporte: Option<Transporte>}, \texttt{totales} & \texttt{<Encabezado>}. \\
+\texttt{IdDoc} & \texttt{tipo\_dte: TipoDte}, \texttt{folio: u64}, \texttt{fch\_emis: Date}, \texttt{fch\_venc}, \texttt{ind\_servicio}, \texttt{term\_pago\_cdg}, \texttt{fma\_pago}, \texttt{tipo\_despacho}, \texttt{ind\_traslado} (opcionales, \texttt{u8}) & \texttt{<IdDoc>}. Folio $>0$. En tipo 52, \texttt{ind\_traslado} obligatorio en 1..9 y \texttt{tipo\_despacho} en 1..3. \\
+\texttt{Emisor} & \texttt{rut\_emisor: Rut}, \texttt{rzn\_soc}, \texttt{giro\_emis}, \texttt{acteco: Vec<u32>}, \texttt{cdg\_sii\_sucur}, \texttt{dir\_origen}, \texttt{cmna\_origen}, \texttt{ciudad\_origen} & \texttt{<Emisor>}. Debe coincidir con el RUT del CAF al timbrar. \\
+\texttt{Receptor} & \texttt{rut\_recep: Rut}, \texttt{rzn\_soc\_recep}, \texttt{giro\_recep}, \texttt{dir\_recep}, \texttt{cmna\_recep}, \texttt{ciudad\_recep} & \texttt{<Receptor>}. \texttt{Receptor::consumidor\_final()} por omisión en boletas. \\
+\texttt{Totales} & \texttt{mnt\_neto}, \texttt{mnt\_exe}, \texttt{tasa\_iva: Option<u32>}, \texttt{iva}, \texttt{mnt\_total: Monto} & \texttt{<Totales>}. Constructores \texttt{Totales::afecto} y \texttt{Totales::exento}. \\
+\texttt{Detalle} & \texttt{nro\_lin\_det: u32}, \texttt{cdg\_item: Vec<CdgItem>}, \texttt{ind\_exe: Option<u8>}, \texttt{nmb\_item}, \texttt{dsc\_item}, \texttt{qty\_item: Option<u32>}, \texttt{unmd\_item}, \texttt{prc\_item: Option<Monto>}, \texttt{monto\_item: Monto} & \texttt{<Detalle>}. Líneas correlativas desde 1, nombre no vacío, monto no negativo. \texttt{ind\_exe = 1} marca la línea como exenta. \\
+\texttt{CdgItem} & \texttt{tpo\_codigo}, \texttt{vlr\_codigo} & \texttt{<CdgItem>}. \\
+\texttt{Referencia} & \texttt{nro\_lin\_ref: u32}, \texttt{tpo\_doc\_ref: String}, \texttt{ind\_global}, \texttt{folio\_ref: String}, \texttt{rut\_otr}, \texttt{fch\_ref: Date}, \texttt{cod\_ref: Option<u8>}, \texttt{razon\_ref} & \texttt{<Referencia>}. En 56/61: al menos una; \texttt{cod\_ref} en 1..3 y \texttt{razon\_ref} no vacía. \\
+\texttt{Transporte} / \texttt{Chofer} & \texttt{patente}, \texttt{rut\_trans}, \texttt{chofer}, \texttt{dir\_dest}, \texttt{cmna\_dest}, \texttt{ciudad\_dest} / \texttt{rut\_chofer}, \texttt{nombre\_chofer} & \texttt{<Transporte>} (guías de despacho). \\
+\texttt{DteTimbrado} & \texttt{dte: Dte}, \texttt{ted: Ted} (privados) & DTE con \texttt{<TED>} dentro de \texttt{<Documento>}. \\
+\end{longtable}
+
+\subsection{Timbre, CAF y autenticación}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.4cm}>{\raggedright\arraybackslash}p{6.6cm}>{\raggedright\arraybackslash}p{5.0cm}@{}}
+\caption{Estructuras de timbre, CAF y autenticación.}\label{tab:datos-ted}\\
+\toprule
+\textbf{Tipo Rust} & \textbf{Contenido} & \textbf{Notas} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\texttt{Caf} & RUT y razón social del emisor, tipo, rango \texttt{desde..hasta}, fecha de autorización, \texttt{IDK}, algoritmo y bytes de \texttt{FRMA}, módulo y exponente de \texttt{RSAPK}, llave pública, \textbf{llave privada}, PEM público opcional, bytes de \texttt{DA} y del XML, bandera \texttt{firma\_verificada} & Campos privados; \texttt{Debug} manual que no imprime la llave privada (SEC-02). \\
+\texttt{Dd} & \texttt{re: Rut}, \texttt{td: TipoDte}, \texttt{f: u64}, \texttt{fe: Date}, \texttt{rr: Rut}, \texttt{rsr: String}, \texttt{mnt: Monto}, \texttt{it1: String}, \texttt{caf\_xml: Vec<u8>}, \texttt{tsted: String} & \texttt{<DD>} del TED (TED-01). \\
+\texttt{Ted} & \texttt{dd}, \texttt{raw\_dd}, \texttt{frmt} (base64), \texttt{raw\_xml} & \texttt{<TED version="1.0">}. \\
+\texttt{Semilla}, \texttt{Token} & \emph{newtype} sobre \texttt{String} & \texttt{Debug} de \texttt{Token} redactado; el de \texttt{Semilla} no (la semilla no es secreta). \\
+\texttt{SolicitudToken} & XML \texttt{<getToken>} firmado y la semilla & Verificable con \texttt{verify()}. \\
+\texttt{SiiIdentity} & llave privada RSA, \texttt{SignatureAlgorithm}, \texttt{X509Certificate} & Feature \texttt{pkcs12}; \texttt{Debug} redactado. \\
+\end{longtable}
+
+\subsection{Envío, estado y libro}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.4cm}>{\raggedright\arraybackslash}p{6.6cm}>{\raggedright\arraybackslash}p{5.0cm}@{}}
+\caption{Estructuras de envío, estado y libro.}\label{tab:datos-envio}\\
+\toprule
+\textbf{Tipo Rust} & \textbf{Contenido} & \textbf{Elemento XML} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\texttt{EnvioDte} / \texttt{EnvioBoleta} & \texttt{rut\_emisor}, \texttt{rut\_envia}, \texttt{fch\_resol}, \texttt{nro\_resol: u32}, documentos (tipo + XML firmado), XML firmado opcional & \texttt{<EnvioDTE>} (esquema \texttt{EnvioDTE\_v10.xsd}) / \texttt{<EnvioBOLETA>} (\texttt{EnvioBOLETA\_v11.xsd}), \texttt{<SetDTE ID="SetDoc">}, \texttt{<Caratula version="1.0">}. \\
+\texttt{TrackId} & \emph{newtype} sobre \texttt{String} & \texttt{<TRACKID>}. \\
+\texttt{DetalleEnvio} & \texttt{track\_id}, \texttt{estado}, \texttt{glosa}, \texttt{tipo\_docto}, \texttt{informados}, \texttt{aceptados}, \texttt{rechazados}, \texttt{reparos}, \texttt{num\_atencion}, \texttt{raw\_xml} & Respuesta de \texttt{QueryEstUp}. \\
+\texttt{EstadoEnvio} & \texttt{Aceptado(DetalleEnvio)}, \texttt{Rechazado(DetalleEnvio)}, \texttt{EnProceso(DetalleEnvio)} & Valor de dominio (ADR-04). \\
+\texttt{LibroCompraVenta} & carátula, detalles, totales manuales opcionales, \texttt{envio\_id} & \texttt{<LibroCompraVenta>} (\texttt{LibroCV\_v10.xsd}) con \texttt{<EnvioLibro ID="...">}. \\
+\texttt{CaratulaLibro} & RUT emisor y RUT envía, período, fecha y número de resolución, operación, tipo de libro, tipo de envío, folio de notificación & \texttt{<Caratula>}. \\
+\texttt{DetalleLibro} & tipo, número, anulado, tasa, fecha, RUT y razón social de la contraparte, montos exento, neto, IVA y total & \texttt{<Detalle>}. \\
+\texttt{TotalesPeriodo} & tipo, cantidad de documentos, anulados y montos totales & \texttt{<ResumenPeriodo>/<TotalesPeriodo>}. \\
+\end{longtable}
+
+\subsection{Errores}
+
+\texttt{sii::Error} (\texttt{crates/sii/src/error.rs}) tiene 14 variantes: \texttt{InvalidRut},
+\texttt{InvalidMonto(String)}, \texttt{InvalidTipoDte(u16)}, \texttt{InvalidAmbiente(String)},
+\texttt{FolioOutOfRange\{folio, min, max\}}, \texttt{CafSignature(String)}, \texttt{InvalidCaf(String)},
+\texttt{DteValidation(String)}, \texttt{Xml(String)}, \texttt{InvalidDate(String)},
+\texttt{Crypto(String)}, \texttt{Signature(String)}, \texttt{Auth(String)} y
+\texttt{Transport(String)}. Deriva \texttt{Debug}, \texttt{PartialEq}, \texttt{Eq} y
+\texttt{Clone}, lo que permite comparar errores en pruebas.
+
+% =====================================================================
+\section{API pública}
+\label{sec:api}
+
+sii-sdk no expone una API HTTP: su interfaz es la API Rust del crate \texttt{sii}, la API del
+simulador y la línea de comandos. La documentación de referencia se genera con
+\texttt{cargo doc} y se publicará en docs.rs al publicar en crates.io.
+
+\subsection{Re-exportaciones en la raíz del crate \texttt{sii}}
+
+\texttt{crates/sii/src/lib.rs} re-exporta en la raíz los tipos más usados, de modo que
+\texttt{use sii::\{Rut, Monto, FacturaAfectaBuilder, SiiClient\}} funciona sin rutas largas:
+\texttt{auth::\{RespuestaSemilla, RespuestaToken, Semilla, SolicitudToken, Token, firmar\_semilla\}},
+\texttt{caf::Caf}, \texttt{client::\{DetalleEnvio, EstadoEnvio, SiiClient, TrackId\}},
+\texttt{codes::\{Ambiente, TipoDte\}}, los modelos y \emph{builders} de \texttt{dte},
+\texttt{envio::\{EnvioBoleta, EnvioDte, RUT\_RECEPTOR\_SII\}}, \texttt{error::\{Error, Result\}},
+los tipos de \texttt{libro}, las funciones y tipos de \texttt{signature}, \texttt{ted::\{Dd, Ted\}},
+\texttt{transport::\{MemoryTransport, Method, Request, Response, Transport\}} (más
+\texttt{HttpTransport} con la feature \texttt{http}) y
+\texttt{types::\{Clock, ManualClock, Monto, Rut\}}.
+
+\subsection{Funciones y métodos principales}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{6.4cm}>{\raggedright\arraybackslash}p{7.6cm}@{}}
+\caption{Firmas principales de la API (tal como están en el código).}\label{tab:api}\\
+\toprule
+\textbf{Firma} & \textbf{Descripción} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\texttt{Rut::new(u32, char) -> Result<Rut>} & Valida número y dígito verificador. También \texttt{Rut::parse(\&str)}, \texttt{Rut::from\_number(u32)}, \texttt{format\_with\_dots()}. \\
+\texttt{Monto::from\_pesos(i64)} & Monto en pesos; \texttt{add\_monto}, \texttt{sub\_monto}, \texttt{mul\_scalar}, \texttt{iva\_19}, \texttt{total\_con\_iva} devuelven \texttt{Result}; variantes \texttt{checked\_*} devuelven \texttt{Option}. \\
+\texttt{TipoDte::try\_from(u16)} & Convierte un código; métodos \texttt{code}, \texttt{is\_boleta}, \texttt{is\_envio\_boleta}, \texttt{is\_envio\_dte}, \texttt{requires\_iva}, \texttt{is\_exento}, \texttt{requires\_reference}, \texttt{description}. \\
+\texttt{Ambiente::\{seed\_url, token\_url, upload\_url, query\_status\_url, base\_url, sii\_name\}} & URL de cada servicio por ambiente. \\
+\texttt{Caf::parse(\&[u8]) -> Result<Caf>} & Parsea sin verificar \texttt{FRMA}. \texttt{Caf::parse\_and\_verify(xml, \&RsaPublicKey)} además la verifica; \texttt{verificar\_firma}, \texttt{is\_firma\_verificada}, \texttt{rango}, \texttt{tipo}, \texttt{contiene}, \texttt{verificar\_folio}, \texttt{sign\_ted}, \texttt{signer}. \\
+\texttt{Dte::factura\_afecta()} y equivalentes & Atajos a \texttt{FacturaAfectaBuilder}, \texttt{FacturaExentaBuilder}, \texttt{BoletaBuilder}, \texttt{BoletaExentaBuilder}, \texttt{GuiaDespachoBuilder}, \texttt{NotaDebitoBuilder}, \texttt{NotaCreditoBuilder}. \\
+\texttt{<Builder>::build(self) -> Result<Dte>} & Valida y calcula totales. \\
+\texttt{Dte::to\_xml(\&self) -> Result<Vec<u8>>} & XML sin timbre ni firma. \\
+\texttt{Dte::timbrar(\&self, \&Caf, folio: u64, \&impl Clock) -> Result<DteTimbrado>} & Agrega el TED. \\
+\texttt{DteTimbrado::to\_xml()}, \texttt{ted()}, \texttt{ted\_pdf417\_data()} & XML timbrado y datos del PDF417. \\
+\texttt{sign\_dte(xml, \&dyn Signer, \&dyn Certificate) -> Result<Vec<u8>>} & Firma el \texttt{<Documento ID>} con RSA-SHA1. \texttt{sign\_dte\_with\_options} permite elegir algoritmo. \\
+\texttt{sign(xml, target\_id, signer, cert, SignatureOptions)} & Firma genérica por ID. \\
+\texttt{sign\_targeting\_before(xml, target\_id, close\_tag, signer, cert, options)} & Firma e inserta la firma antes de una etiqueta de cierre dada (sobres y libro). \\
+\texttt{sign\_enveloped(xml, signer, cert, options)} & Firma el documento completo con \texttt{URI=""} (semilla). \\
+\texttt{verify(\&[u8]) -> Result<bool>}, \texttt{verify\_by\_reference(xml, id)} & Verificación real de firmas. \\
+\texttt{canonicalize(\&[u8])}, \texttt{canonicalize\_node(xml, id, ns)} & C14N 1.0 sin comentarios. \\
+\texttt{EnvioDte::nuevo(rut\_emisor, rut\_envia, fch\_resol, nro\_resol)} & Crea el sobre; \texttt{agregar(TipoDte, \&[u8])}, \texttt{to\_xml(\&dyn Clock)}, \texttt{firmar(clock, signer, cert, options)}, \texttt{with\_signed\_xml}. \texttt{EnvioBoleta} es análogo. \\
+\texttt{LibroCompraVenta::nuevo(...)} & Libro; \texttt{agregar\_detalle}, \texttt{agregar\_dte}, \texttt{agregar\_dte\_timbrado}, \texttt{agregar\_totales}, \texttt{calcular\_totales}, \texttt{to\_xml}, \texttt{firmar}. \\
+\texttt{firmar\_semilla(\&Semilla, signer, cert) -> Result<SolicitudToken>} & Arma y firma \texttt{<getToken>}. \\
+\texttt{SiiClient::new(Ambiente, T)} & Cliente; \texttt{with\_rut}, \texttt{obtener\_semilla}, \texttt{obtener\_token(signer, cert)}, \texttt{obtener\_token\_con\_solicitud}, \texttt{enviar(\&EnvioDte, \&Token)}, \texttt{enviar\_boleta}, \texttt{enviar\_raw}, \texttt{estado(track\_id, \&Token)}, \texttt{estado\_con\_rut}. \\
+\texttt{Transport::send(\&self, \&Request) -> Result<Response>} & Única operación de red. Implementado por \texttt{MemoryTransport}, \texttt{HttpTransport}, \texttt{SimTransport} y por \texttt{\&T}, \texttt{Box<T>}, \texttt{Arc<T>}. \\
+\texttt{SiiIdentity::from\_pkcs12(pfx, password, Ambiente)} & Feature \texttt{pkcs12}; también \texttt{from\_pem(cert, key, Ambiente)}. \\
+\end{longtable}
+
+\subsection{Ejemplo de uso extremo a extremo}
+
+El siguiente listado reproduce el flujo real, con los nombres que existen en el código (adaptado de
+los doc-tests de \texttt{crates/sii/src/lib.rs} y de la secuencia de \texttt{crates/sii-cli}).
+
+\begin{lstlisting}[language=Rust,caption={Flujo construir, timbrar, firmar, enviar y consultar.}]
+use sii::{Ambiente, Caf, EnvioDte, FacturaAfectaBuilder, SiiClient,
+          SignatureOptions, TipoDte, sign_dte};
+
+let dte = FacturaAfectaBuilder::new()
+    .folio(1)
+    .fch_emis_str("2026-11-22")?
+    .emisor(emisor)                 // sii::Emisor
+    .receptor(receptor)             // sii::Receptor
+    .item(detalle)                  // sii::Detalle
+    .build()?;                      // valida y calcula IVA
+
+let caf = Caf::parse(&caf_xml)?;                 // CAF entregado por el host
+let timbrado = dte.timbrar(&caf, 1, &clock)?;    // clock: impl sii::Clock
+let firmado = sign_dte(&timbrado.to_xml()?, &identidad, &identidad)?;
+
+let mut envio = EnvioDte::nuevo(rut_emisor, rut_envia, fch_resol, 0);
+envio.agregar(TipoDte::FacturaAfecta, &firmado)?;
+let sobre = envio.firmar(&clock, &identidad, &identidad,
+                         SignatureOptions::for_ambiente(Ambiente::Certificacion))?;
+
+let client = SiiClient::new(Ambiente::Certificacion, transport);
+let token = client.obtener_token(&identidad, &identidad)?;
+let track_id = client.enviar(&envio.with_signed_xml(sobre), &token)?;
+let estado = client.estado(track_id, &token)?;   // Aceptado | Rechazado | EnProceso
+\end{lstlisting}
+
+\subsection{Servicios web del SII consumidos}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{1.4cm}>{\raggedright\arraybackslash}p{4.8cm}>{\raggedright\arraybackslash}p{4.8cm}@{}}
+\caption{Servicios del SII (URL en \texttt{codes::Ambiente}; base \texttt{https://maullin.sii.cl} en certificación y \texttt{https://palena.sii.cl} en producción).}\label{tab:endpoints}\\
+\toprule
+\textbf{Ruta} & \textbf{Método} & \textbf{Petición} & \textbf{Respuesta que se interpreta} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\texttt{/DTEWS/CrSeed.jws} & GET & Sin cuerpo. & \texttt{SII:RESPUESTA} con \texttt{ESTADO 00} y \texttt{SEMILLA}. \\
+\texttt{/DTEWS/GetTokenFromSeed.jws} & POST & \texttt{<getToken><item><Semilla>} firmado; \texttt{Content-Type: application/xml; charset=UTF-8}. & \texttt{TOKEN}, o \texttt{ESTADO} distinto de \texttt{00} como error. \\
+\texttt{/cgi\_dte/UPL/DTEUpload} & POST & \texttt{multipart/form-data} con \texttt{rutSender}, \texttt{dvSender}, \texttt{rutCompany}, \texttt{dvCompany} y \texttt{archivo}; \texttt{Cookie: TOKEN=...}. & \texttt{RECEPCIONDTE} con \texttt{STATUS 0} y \texttt{TRACKID}; otro \texttt{STATUS} es \texttt{Error::Transport}. \\
+\texttt{/DTEWS/QueryEstUp.jws} & POST & Sobre SOAP \texttt{getEstUp} con \texttt{Rut}, \texttt{Dv}, \texttt{TrackId} y \texttt{Token}; \texttt{SOAPAction: ""}. & \texttt{getEstUpReturn} escapado con \texttt{ESTADO}, \texttt{GLOSA}, contadores; clasificado en \texttt{EstadoEnvio}. \\
+\end{longtable}
+
+\subsection{API del simulador (\texttt{sii-sim})}
+
+\texttt{SiiSimulator::new()}, \texttt{with\_scenario(Scenario)}, \texttt{with\_config(ScenarioConfig)},
+\texttt{set\_scenario}, \texttt{register\_track\_status(track\_id, TrackStatusConfig)},
+\texttt{uploads()}, \texttt{requests()}, \texttt{clear()} y \texttt{handle\_request(\&Request)}.
+\texttt{SimTransport::direct(Arc<SiiSimulator>)}, \texttt{SimTransport::memory()} y, con la feature
+\texttt{http}, \texttt{SimTransport::http(base\_url)}. \texttt{HttpServer::bind(addr)} rechaza
+direcciones que no sean \emph{loopback} (\texttt{SimError::NonLoopbackAddress}); \texttt{spawn} lo
+corre en segundo plano y devuelve un \texttt{HttpServerHandle} con \texttt{url(path)} y \texttt{stop()};
+\texttt{run\_blocking} lo corre en primer plano.
+
+\subsection{Línea de comandos (\texttt{sii})}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{11.0cm}@{}}
+\caption{Subcomandos y opciones de \texttt{sii} (de \texttt{crates/sii-cli/src/args.rs}).}\label{tab:cli}\\
+\toprule
+\textbf{Subcomando} & \textbf{Opciones} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+Globales & \texttt{-{}-json} (salida JSON con claves en inglés), \texttt{-q/-{}-quiet}. \\
+\texttt{dte build} & \texttt{-i/-{}-input} (JSON) o \texttt{-{}-tipo}, \texttt{-{}-folio}, \texttt{-{}-fecha}, \texttt{-{}-emisor-rut}, \texttt{-{}-emisor-razon}, \texttt{-{}-emisor-giro}, \texttt{-{}-emisor-acteco}, \texttt{-{}-emisor-dir}, \texttt{-{}-emisor-comuna}, \texttt{-{}-emisor-ciudad}, \texttt{-{}-receptor-rut}, \texttt{-{}-receptor-razon}, \texttt{-{}-receptor-giro}, \texttt{-{}-receptor-dir}, \texttt{-{}-receptor-comuna}, \texttt{-{}-receptor-ciudad}, \texttt{-{}-item-nombre}, \texttt{-{}-item-precio}, \texttt{-{}-item-cantidad}, \texttt{-{}-ref-tipo}, \texttt{-{}-ref-folio}, \texttt{-{}-ref-fecha}, \texttt{-{}-ref-codigo}, \texttt{-{}-ref-razon}, \texttt{-o/-{}-output}, \texttt{-{}-format} (\texttt{xml} por omisión). \\
+\texttt{dte timbrar} & \texttt{-{}-dte}, \texttt{-{}-caf}, \texttt{-{}-folio}, \texttt{-{}-timestamp}, \texttt{-o/-{}-output}. \\
+\texttt{dte firmar} & \texttt{-{}-dte}, \texttt{-{}-cert}, \texttt{-{}-cert-key}, \texttt{-{}-ambiente}, \texttt{-o/-{}-output}. \\
+\texttt{envio enviar} & \texttt{-{}-dte} (uno o más), \texttt{-{}-envio}, \texttt{-{}-rut-emisor}, \texttt{-{}-rut-envia}, \texttt{-{}-fch-resol}, \texttt{-{}-nro-resol} (0 por omisión), \texttt{-{}-cert}, \texttt{-{}-cert-key}, \texttt{-{}-token}, \texttt{-{}-ambiente} (obligatorio), \texttt{-{}-sim}, \texttt{-{}-sim-url}, \texttt{-o/-{}-output}. \\
+\texttt{envio estado} & \texttt{<track\_id>}, \texttt{-{}-rut-emisor}, \texttt{-{}-cert}, \texttt{-{}-cert-key}, \texttt{-{}-token}, \texttt{-{}-ambiente} (obligatorio), \texttt{-{}-sim}, \texttt{-{}-sim-url}. \\
+\texttt{libro build} & \texttt{-{}-input}, \texttt{-{}-rut-emisor}, \texttt{-{}-rut-envia}, \texttt{-{}-periodo} (AAAA-MM), \texttt{-{}-fch-resol}, \texttt{-{}-nro-resol}, \texttt{-{}-operacion} (\texttt{venta}), \texttt{-{}-tipo-libro} (\texttt{mensual}), \texttt{-{}-tipo-envio} (\texttt{total}), \texttt{-{}-dte}, \texttt{-{}-cert}, \texttt{-{}-cert-key}, \texttt{-{}-ambiente}, \texttt{-{}-output}. \\
+\end{longtable}
+
+Los nombres largos de las opciones se derivan de los campos de \texttt{args.rs} según la
+convención de \texttt{clap} (guion bajo $\rightarrow$ guion). La CLI termina con código 0 si la
+operación fue exitosa y 1 ante cualquier error (\texttt{crates/sii-cli/src/main.rs}).
+
+% =====================================================================
+\section{Algoritmos y reglas de negocio}
+\label{sec:reglas}
+
+\subsection{Dígito verificador del RUT (módulo 11)}
+
+\texttt{types::compute\_dv} recorre los dígitos de derecha a izquierda multiplicándolos por la serie
+2, 3, 4, 5, 6, 7, 2, 3,\ldots; calcula $r = \mathrm{suma} \bmod 11$ y el dígito es $11 - r$, donde
+11 se escribe \texttt{0} y 10 se escribe \texttt{K}.
+
+\textbf{Ejemplo con 12.345.678:}
+$8\cdot2 + 7\cdot3 + 6\cdot4 + 5\cdot5 + 4\cdot6 + 3\cdot7 + 2\cdot2 + 1\cdot3
+= 16+21+24+25+24+21+4+3 = 138$; $138 \bmod 11 = 6$; $11-6 = 5$. El RUT válido es
+\texttt{12345678-5}, que coincide con el doc-test de \texttt{compute\_dv}. Del mismo modo,
+\texttt{compute\_dv(76\_086\_428) = '5'} y \texttt{compute\_dv(6) = 'K'}. \texttt{Rut::parse} acepta
+el formato con puntos (\texttt{76.086.428-5}) y \texttt{Display} lo escribe sin puntos
+(\texttt{76086428-5}).
+
+\subsection{IVA y totales}
+
+\texttt{Monto::checked\_iva\_19} calcula el IVA con redondeo ``mitad hacia arriba'' en aritmética
+entera: $\mathrm{IVA} = \lfloor (\mathrm{neto}\cdot 19 + 50) / 100 \rfloor$ para montos no negativos
+(y simétrico para negativos), sin usar punto flotante (DTE-03).
+
+\begin{longtable}{@{}>{\raggedleft\arraybackslash}p{2.4cm}>{\raggedleft\arraybackslash}p{3.2cm}>{\raggedleft\arraybackslash}p{2.2cm}>{\raggedleft\arraybackslash}p{2.2cm}>{\raggedright\arraybackslash}p{3.6cm}@{}}
+\caption{Ejemplos numéricos del cálculo de IVA (\texttt{Monto::iva\_19}).}\label{tab:iva}\\
+\toprule
+\textbf{Neto (\$)} & \textbf{$\mathrm{neto}\cdot19 + 50$} & \textbf{IVA (\$)} & \textbf{Total (\$)} & \textbf{Observación} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+100.000 & 1.900.050 & 19.000 & 119.000 & Caso del doc-test de \texttt{lib.rs}. \\
+10.003 & 190.107 & 1.901 & 11.904 & 1.900,57 se redondea hacia arriba. \\
+1.234 & 23.496 & 234 & 1.468 & 234,46 se redondea hacia abajo. \\
+\end{longtable}
+
+\textbf{Totales por \emph{builder}.} Cada \emph{builder} suma las líneas con \texttt{ind\_exe = 1}
+como exento y el resto como neto:
+
+\begin{itemize}
+  \item \textbf{33 (factura afecta) y 39 (boleta):} exigen neto $> 0$; \texttt{Totales::afecto(neto,
+        exento)} fija \texttt{TasaIVA = 19}, \texttt{IVA = iva\_19(neto)} y
+        \texttt{MntTotal = neto + exento + IVA}. Ejemplo: neto 100.000 y una línea exenta de 20.000
+        dan IVA 19.000 y total 139.000.
+  \item \textbf{34 (factura exenta) y 41 (boleta exenta):} exigen exento $> 0$;
+        \texttt{Totales::exento} deja \texttt{MntTotal = MntExe} sin IVA.
+  \item \textbf{52 (guía) y 56 (nota de débito):} si hay neto $> 0$ se usa \texttt{Totales::afecto};
+        si no, \texttt{Totales::exento}.
+  \item \textbf{61 (nota de crédito):} como 56, pero si neto y exento son cero solo se acepta cuando
+        alguna referencia tiene \texttt{CodRef = 2} (corrección de texto), con total 0; en otro caso
+        es \texttt{Error::DteValidation}.
+\end{itemize}
+
+\begin{nota}
+El \emph{builder} de boleta (39) trata los montos de línea como netos y suma el IVA encima, igual
+que la factura 33. Según la normativa del SII, en boletas los precios se informan normalmente con
+IVA incluido; antes de usar el tipo 39 en producción conviene verificarlo en la certificación real
+(CERT-99). Ver sección~\ref{sec:limitaciones}.
+\end{nota}
+
+\subsection{Validaciones del documento}
+
+\begin{itemize}
+  \item Folio obligatorio y mayor que cero; fecha de emisión, emisor y (salvo en boletas) receptor
+        obligatorios; al menos una línea de detalle.
+  \item \texttt{validate\_detalles}: \texttt{NroLinDet} correlativo desde 1, \texttt{NmbItem} no
+        vacío, \texttt{MontoItem} no negativo.
+  \item \texttt{validate\_referencias}: \texttt{NroLinRef} correlativo, \texttt{TpoDocRef} y
+        \texttt{FolioRef} no vacíos; en 56 y 61 al menos una referencia, con \texttt{CodRef} en
+        1, 2 o 3 (anula, corrige texto, corrige montos) y \texttt{RazonRef} no vacía.
+  \item Guía 52: \texttt{IndTraslado} obligatorio en 1..9; \texttt{TipoDespacho}, si viene, en 1..3.
+\end{itemize}
+
+\subsection{CAF y timbraje}
+
+\texttt{Caf::parse} valida la estructura, el RUT, el tipo, que \texttt{desde} $\le$ \texttt{hasta},
+extrae la llave privada \texttt{RSASK} (PKCS\#1 o PKCS\#8) y comprueba que corresponda a la llave
+pública de \texttt{RSAPK}. La firma \texttt{FRMA} del SII sobre \texttt{DA} se verifica con
+\texttt{Caf::parse\_and\_verify} o \texttt{Caf::verificar\_firma} contra la llave pública del SII
+que entregue el host.
+
+\texttt{DteTimbrado::new} (llamado por \texttt{Dte::timbrar}) comprueba, en orden:
+\begin{enumerate}
+  \item que el folio esté en el rango del CAF (si no, \texttt{Error::FolioOutOfRange}). Ejemplo: con
+        un CAF 1..100, el folio 101 produce \texttt{folio 101 is outside authorized CAF range [1, 100]};
+  \item que el tipo del CAF coincida con el del DTE;
+  \item que el RUT emisor del CAF coincida con el del DTE;
+  \item que exista al menos una línea.
+\end{enumerate}
+Si el folio indicado difiere del que traía el DTE, se reemplaza y se recalcula el ID
+(\texttt{F\{folio\}T\{tipo\}}). Luego \texttt{Dd::from\_dte} arma el \texttt{DD} con
+\texttt{RSR} e \texttt{IT1} truncados a 40 caracteres (\texttt{ted::clean\_truncate}) y
+\texttt{TSTED} con formato \texttt{AAAA-MM-DDTHH:MM:SS} tomado del \texttt{Clock} inyectado.
+
+\textbf{DD canónico.} \texttt{Dd::to\_canonical\_xml} escribe, sin espacios entre etiquetas:
+\texttt{<DD><RE>..</RE><TD>..</TD><F>..</F><FE>..</FE><RR>..</RR><RSR>..</RSR><MNT>..</MNT>}
+\texttt{<IT1>..</IT1><CAF version="1.0">..</CAF><TSTED>..</TSTED></DD>}. El texto se escapa y los
+caracteres hasta U+00FF se escriben como un byte (compatibles con ISO-8859-1).
+
+\textbf{FRMT.} \texttt{Ted::new} firma esos bytes con RSA PKCS\#1 v1.5 y SHA-1 usando la llave del
+CAF, codifica la firma en base64 y arma
+\texttt{<TED version="1.0">\{DD\}<FRMT algoritmo="SHA1withRSA">\{base64\}</FRMT></TED>}. Esos bytes
+son exactamente los datos del PDF417 (\texttt{Ted::pdf417\_data}).
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=\textwidth,height=0.85\textheight,keepaspectratio]{flujo-timbraje-firma.png}
+  \caption{Flujo de timbraje y firma. Fuente: \texttt{docs/diagramas/fuentes/flujo-timbraje-firma.puml}.}
+  \label{fig:flujo}
+\end{figure}
+
+\subsection{Firma XMLDSig}
+
+\texttt{signature.rs} implementa XMLDSig \emph{enveloped}:
+\begin{enumerate}
+  \item canonicaliza con C14N 1.0 sin comentarios el elemento con el \texttt{ID} objetivo, omitiendo
+        cualquier \texttt{<Signature>} interna y declarando el espacio de nombres por omisión si
+        corresponde (\texttt{canonicalize\_node});
+  \item calcula el \texttt{DigestValue} (SHA-1 por omisión);
+  \item arma \texttt{<SignedInfo>} con \texttt{CanonicalizationMethod}, \texttt{SignatureMethod}
+        (\texttt{rsa-sha1} por omisión) y \texttt{Reference URI="\#ID"}, lo canonicaliza y lo firma
+        con el \texttt{Signer};
+  \item agrega \texttt{<KeyInfo>} con la llave pública y el certificado X.509 en base64;
+  \item inserta la firma antes del cierre del elemento raíz (\texttt{</DTE>}, \texttt{</EnvioDTE>},
+        \texttt{</EnvioBOLETA>}, \texttt{</LibroCompraVenta>}, \texttt{</Documento>} o
+        \texttt{</getToken>}), o antes de la etiqueta que se indique con
+        \texttt{sign\_targeting\_before}.
+\end{enumerate}
+\texttt{SignatureAlgorithm::for\_ambiente} devuelve \texttt{RsaSha1} en ambos ambientes, porque
+el esquema \texttt{DTE\_v10.xsd} lo exige; \texttt{RsaSha256} queda disponible mediante
+\texttt{SignatureOptions}. La verificación (\texttt{verify}) recalcula el \emph{digest} y comprueba
+la firma RSA con la llave de \texttt{KeyInfo}; una alteración del documento hace fallar la
+verificación (SIG-02, \texttt{tests/signature.rs}).
+
+\subsection{Sobre de envío}
+
+\texttt{EnvioDte::agregar} rechaza boletas (deben ir en \texttt{EnvioBoleta}) y viceversa; quita
+la declaración XML del DTE firmado y exige que empiece por \texttt{<DTE}. La carátula fija
+\texttt{RutReceptor = 60803000-K} (\texttt{RUT\_RECEPTOR\_SII}), \texttt{FchResol},
+\texttt{NroResol} (0 en certificación), \texttt{TmstFirmaEnv} del \texttt{Clock} y un
+\texttt{SubTotDTE} por tipo en orden ascendente de código.
+
+\textbf{Ejemplo:} un sobre con dos facturas 33 y una nota de crédito 61 produce
+\texttt{<SubTotDTE><TpoDTE>33</TpoDTE><NroDTE>2</NroDTE></SubTotDTE>}
+\texttt{<SubTotDTE><TpoDTE>61</TpoDTE><NroDTE>1</NroDTE></SubTotDTE>}. El sobre se firma sobre
+\texttt{SetDTE ID="SetDoc"} y la firma se inserta como hermana de \texttt{SetDTE}, antes de
+\texttt{</EnvioDTE>}. Un sobre vacío es \texttt{Error::DteValidation}.
+
+\subsection{Autenticación}
+
+\texttt{SiiClient::obtener\_token} obtiene la semilla (\texttt{GET CrSeed.jws}), arma
+\texttt{<getToken><item><Semilla>\{valor\}</Semilla></item></getToken>}, la firma con
+\texttt{sign\_enveloped} (RSA-SHA1, \texttt{URI=""}) y la canjea en \texttt{GetTokenFromSeed.jws}.
+Una semilla vacía es \texttt{Error::Auth}.
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=\textwidth,height=0.85\textheight,keepaspectratio]{secuencia-autenticacion.png}
+  \caption{Secuencia de autenticación. Fuente: \texttt{docs/diagramas/fuentes/secuencia-autenticacion.puml}.}
+  \label{fig:sec-auth}
+\end{figure}
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=\textwidth,height=0.85\textheight,keepaspectratio]{secuencia-emision-envio.png}
+  \caption{Secuencia de emisión, timbraje, firma y envío. Fuente: \texttt{docs/diagramas/fuentes/secuencia-emision-envio.puml}.}
+  \label{fig:sec-emision}
+\end{figure}
+
+\subsection{Clasificación del estado de un envío}
+
+\texttt{client::classify\_estado} convierte el \texttt{ESTADO} y los contadores en
+\texttt{EstadoEnvio}, en este orden de precedencia:
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{6.4cm}>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{4.6cm}@{}}
+\caption{Reglas de \texttt{classify\_estado} (\texttt{crates/sii/src/client.rs}).}\label{tab:estado}\\
+\toprule
+\textbf{Condición} & \textbf{Resultado} & \textbf{Ejemplo} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\texttt{EPR} con \texttt{RECHAZADOS} $> 0$ & \texttt{Rechazado} & EPR, aceptados 2, rechazados 1. \\
+\texttt{EPR} con \texttt{ACEPTADOS} $> 0$ & \texttt{Aceptado} & EPR, aceptados 1, rechazados 0 (doc-test). \\
+\texttt{EPR} sin contadores positivos & \texttt{EnProceso} & EPR, 0 y 0. \\
+\texttt{REC}, \texttt{PRD}, \texttt{PDR}, \texttt{-11} o texto con ``PROCESO'' & \texttt{EnProceso} & REC (recibido). \\
+\texttt{SOK}, \texttt{CRT}, \texttt{FOK}, \texttt{0}, \texttt{00} o texto con ``ACEPTAD'' & \texttt{Aceptado} & SOK. \\
+\texttt{RCT}, \texttt{RFR}, \texttt{RSC}, \texttt{RCH}, cualquier código que empiece por \texttt{R} o por \texttt{-}, texto con ``RECHAZ'' o rechazados $> 0$ & \texttt{Rechazado} & RFR, -3. \\
+Cualquier otro: aceptados $> 0$ & \texttt{Aceptado} & --- \\
+Cualquier otro & \texttt{EnProceso} & --- \\
+\end{longtable}
+
+Si la respuesta no trae \texttt{<ESTADO>} el resultado es \texttt{Error::Xml}. En cambio, en la carga
+(\texttt{DTEUpload}) un \texttt{STATUS} distinto de 0 se devuelve como \texttt{Error::Transport}
+con el detalle del SII (\texttt{parse\_upload\_response}).
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=\textwidth,height=0.8\textheight,keepaspectratio]{secuencia-consulta-estado.png}
+  \caption{Secuencia de consulta de estado. Fuente: \texttt{docs/diagramas/fuentes/secuencia-consulta-estado.puml}.}
+  \label{fig:sec-estado}
+\end{figure}
+
+\subsection{Ciclos de vida}
+
+Las figuras~\ref{fig:estados-dte} y~\ref{fig:estados-envio} muestran los estados de un DTE y de un
+envío. En el código, los estados de un DTE corresponden a tipos distintos (\texttt{Dte} $\rightarrow$
+\texttt{DteTimbrado} $\rightarrow$ \texttt{Vec<u8>} firmado $\rightarrow$ sobre), y los de un envío
+a las tres variantes de \texttt{EstadoEnvio}. La cesión (AEC) está marcada como planificada y no
+existe en el código.
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=\textwidth,height=0.8\textheight,keepaspectratio]{estados-dte.png}
+  \caption{Estados de un DTE. Fuente: \texttt{docs/diagramas/fuentes/estados-dte.puml}.}
+  \label{fig:estados-dte}
+\end{figure}
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=\textwidth,height=0.8\textheight,keepaspectratio]{estados-envio.png}
+  \caption{Estados de un envío. Fuente: \texttt{docs/diagramas/fuentes/estados-envio.puml}.}
+  \label{fig:estados-envio}
+\end{figure}
+
+\subsection{Libro de compra/venta}
+
+\texttt{DetalleLibro::from\_dte} toma la contraparte según la operación (receptor en ventas, emisor
+en compras) y copia tasa, neto, exento, IVA y total. \texttt{LibroCompraVenta::calcular\_totales}
+devuelve los totales manuales si se agregaron con \texttt{agregar\_totales}; si no, agrupa los
+detalles por tipo en orden ascendente de código. \texttt{DetalleLibro::mnt\_total\_efectivo} usa el
+total explícito o, si falta, neto + IVA + exento.
+
+\textbf{Ejemplo:} dos facturas 33 de neto 100.000 (IVA 19.000, total 119.000) y una 34 exenta de
+50.000 producen dos \texttt{TotalesPeriodo}: tipo 33 con 2 documentos, neto 200.000, IVA 38.000 y
+total 238.000; tipo 34 con 1 documento, exento 50.000 y total 50.000. El libro se firma sobre
+\texttt{<EnvioLibro ID="...">} con la firma insertada antes de \texttt{</LibroCompraVenta>}.
+
+% =====================================================================
+\section{Seguridad}
+\label{sec:seguridad}
+
+El detalle de amenazas y controles corresponde al informe de seguridad (HDOC-03, pendiente). Aquí se
+resumen los controles técnicos presentes en el código.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{10.6cm}@{}}
+\caption{Controles de seguridad implementados.}\label{tab:seguridad}\\
+\toprule
+\textbf{Control} & \textbf{Implementación} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+Secretos fuera del repo (SEC-01) & \texttt{.gitignore} excluye \texttt{*.pfx}, \texttt{*.p12}, \texttt{*.pem}, \texttt{*.key}, \texttt{*.crt}, \texttt{.env}, \texttt{caf.xml} y \texttt{caf-*.xml} (salvo \emph{fixtures} de prueba). Según \texttt{.ai-context/handoff.md}, un \emph{hook} de gitleaks bloquea llaves en los commits y las pruebas guardan material de prueba como DER en base64. \\
+Redacción en \texttt{Debug} (SEC-02) & \texttt{Debug} manual que oculta el secreto en \texttt{Caf} y \texttt{SiiIdentity} (llave privada como \texttt{<redacted>}), \texttt{Token} y \texttt{RespuestaToken} (token como \texttt{[REDACTED]}); \texttt{X509Certificate} solo muestra tamaños. La llave privada del CAF es un campo privado sin \emph{getter}. \\
+Secretos de la CLI (SEC-03) & La contraseña del PKCS\#12 solo se lee de \texttt{SII\_CERT\_PASSWORD} (\texttt{commands/cert.rs}); si falta, error explícito. \\
+Firma inyectada (SIG-03) & El núcleo nunca abre archivos; \texttt{cert\_loader} está detrás de la feature \texttt{pkcs12}. \\
+Verificación real (SIG-02) & \texttt{verify}/\texttt{verify\_by\_reference} recalculan \emph{digest} y firma. \\
+Confianza en el CAF (CAF-01) & Llave privada consistente con \texttt{RSAPK}; verificación opcional de \texttt{FRMA}; folio en rango. \\
+Transporte & \texttt{HttpTransport} usa \texttt{ureq} con TLS (\texttt{rustls} 0.23.46) y \emph{timeout} de 30 s. \\
+Ambiente explícito (ADR-07) & Sin \texttt{Default} en \texttt{Ambiente}; la CLI exige \texttt{-{}-ambiente} en envío y estado. \\
+Simulador aislado & \texttt{HttpServer::bind} rechaza direcciones que no son \emph{loopback}. \\
+Memoria segura & \texttt{unsafe\_code = "forbid"} en todo el workspace. \\
+Robustez & \emph{Lints} niegan \texttt{unwrap}, \texttt{expect}, \texttt{panic}, \texttt{indexing\_slicing}, \texttt{todo} y \texttt{unimplemented}. \\
+\end{longtable}
+
+\begin{nota}
+El uso de RSA-SHA1 en el TED, la semilla y la firma por omisión es una exigencia del SII, no una
+elección de seguridad del SDK (\texttt{.ai-context/handoff.md}); no debe ``mejorarse'' a SHA-256 en
+esos puntos.
+\end{nota}
+
+% =====================================================================
+\section{Rendimiento}
+\label{sec:rendimiento}
+
+El repositorio \textbf{no contiene \emph{benchmarks}} ni mediciones de rendimiento; este informe no
+reporta cifras. Características que determinan el rendimiento, verificables en el código:
+
+\begin{itemize}
+  \item Todo el procesamiento es en memoria y síncrono; no hay hilos ni \emph{async} en el núcleo.
+        \texttt{sii-sim} usa un hilo para el servidor HTTP en segundo plano.
+  \item La serialización usa escritura directa de bytes o \texttt{quick-xml::Writer}, sin DOM.
+  \item La C14N es propia y procesa el documento como flujo de eventos de \texttt{quick-xml}.
+  \item Las operaciones costosas son las firmas RSA: una por TED (llave del CAF), una por DTE, una
+        por sobre y una por semilla.
+  \item La red es el cuello de botella esperado: \texttt{HttpTransport} usa un \emph{timeout} de
+        30 s por petición y el SDK no reintenta ni consulta periódicamente; esa política es del host.
+\end{itemize}
+
+% =====================================================================
+\section{Pruebas}
+\label{sec:pruebas}
+
+\subsection{Inventario}
+
+Conteo estático de funciones con atributo \texttt{\#[test]} al 2026-12-04 (incluye las pruebas
+\texttt{proptest}, que también llevan \texttt{\#[test]}). Algunas pruebas dependen de features
+(\texttt{http}, \texttt{pkcs12}), por lo que el conjunto completo se ejecuta con
+\texttt{-{}-all-features}.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{6.0cm}>{\raggedleft\arraybackslash}p{1.4cm}>{\raggedright\arraybackslash}p{6.6cm}@{}}
+\caption{Pruebas por archivo.}\label{tab:pruebas}\\
+\toprule
+\textbf{Archivo} & \textbf{Pruebas} & \textbf{Qué cubre} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\multicolumn{3}{@{}l}{\textit{Unitarias en \texttt{crates/sii/src}}} \\
+\texttt{types.rs} & 8 & RUT y DV (2 con \texttt{proptest}), \texttt{Monto}, IVA. \\
+\texttt{codes.rs} & 6 & \texttt{TipoDte}, \texttt{Ambiente} y URL. \\
+\texttt{caf.rs} & 10 & Parseo, llaves, rango (1 con \texttt{proptest}). \\
+\texttt{ted.rs} & 5 & \texttt{DD}, truncado, TED. \\
+\texttt{signature.rs} & 6 & Algoritmos, C14N. \\
+\texttt{client.rs} & 6 & \texttt{TrackId}, clasificación de estados. \\
+\texttt{transport.rs} & 4 & \texttt{Request}, \texttt{Response}, \texttt{MemoryTransport}. \\
+\multicolumn{3}{@{}l}{\textit{Integración en \texttt{crates/sii/tests}}} \\
+\texttt{dte\_model.rs} & 19 & XML de 33/34/39/41/52/56/61 contra \emph{fixtures}; reglas DTE-02. \\
+\texttt{ted.rs} & 12 & \texttt{DD} y TED contra \texttt{dd-33.xml}/\texttt{ted-33.xml}, firma y verificación. \\
+\texttt{auth.rs} & 9 & Semilla, token, firma de la semilla. \\
+\texttt{signature.rs} & 8 & Firma y verificación XMLDSig, alteración detectada. \\
+\texttt{libro.rs} & 8 & IECV contra \texttt{libro-venta.xml}, totales, firma. \\
+\texttt{caf.rs} & 6 & CAF de prueba, \texttt{FRMA}, rango. \\
+\texttt{envio.rs} & 6 & Sobres, carátula, rechazo de mezclas, firma. \\
+\texttt{cert\_loader.rs} & 5 & PEM y PKCS\#12. \\
+\texttt{client\_transport.rs} & 5 & Flujo completo con \texttt{MemoryTransport}. \\
+\texttt{smoke.rs} & 1 & Compilación y versión. \\
+\multicolumn{3}{@{}l}{\textit{Crate \texttt{sii-sim}}} \\
+\texttt{src/scenario.rs} & 2 & JSON de escenarios. \\
+\texttt{src/transport.rs} & 1 & \texttt{SimTransport}. \\
+\texttt{tests/simulator\_tests.rs} & 12 & Escenarios y servidor HTTP \emph{loopback}. \\
+\texttt{tests/smoke.rs} & 2 & Humo. \\
+\multicolumn{3}{@{}l}{\textit{Crate \texttt{sii-cli}}} \\
+\texttt{tests/cli\_tests.rs} & 4 & Flujo extremo a extremo, servidor HTTP del simulador, libro, códigos de salida. \\
+\texttt{tests/smoke.rs} & 1 & Humo. \\
+\midrule
+\textbf{Total} & \textbf{146} & 124 en \texttt{sii}, 17 en \texttt{sii-sim}, 5 en \texttt{sii-cli}. \\
+\end{longtable}
+
+Además hay 14 bloques de ejemplo en la documentación del código que \texttt{cargo test} compila y
+ejecuta como \emph{doc-tests} (uno, en \texttt{caf.rs}, marcado \texttt{no\_run}): 3 en
+\texttt{lib.rs}, 4 en \texttt{types.rs}, 2 en \texttt{dte.rs} y uno en \texttt{caf.rs},
+\texttt{envio.rs}, \texttt{signature.rs}, \texttt{libro.rs} y \texttt{sii-sim/src/lib.rs}.
+
+\begin{nota}
+Este informe no ejecutó la batería de pruebas; las cantidades provienen de leer el código. El
+último resultado de ejecución registrado en \texttt{.ai-context/implementation-status.md}
+(2026-11-22, 11 tareas integradas) es ``128 tests en verde''; después se integraron SIM-01, CLI-01
+y DOCS-01.
+\end{nota}
+
+\subsection{Tipos de prueba}
+
+\begin{itemize}
+  \item \textbf{Comparación byte a byte con \emph{fixtures}} (ADR-03): DTE, \texttt{DD}, TED y libro.
+  \item \textbf{Criptografía real}: firma y verificación con llaves RSA de prueba generadas en las
+        pruebas; alteraciones que deben fallar.
+  \item \textbf{Propiedades} (\texttt{proptest}): RUT de 1 a 99.999.999 con su DV correcto;
+        DV incorrecto rechazado; contención de folios en rangos aleatorios.
+  \item \textbf{Integración sin red} (QA-01): \texttt{MemoryTransport} y \texttt{sii-sim}; el
+        servidor HTTP del simulador solo en \texttt{127.0.0.1}.
+  \item \textbf{CLI extremo a extremo}: ejecuta el binario \texttt{sii} contra el simulador.
+\end{itemize}
+
+\subsection{Cómo ejecutarlas}
+
+\begin{lstlisting}[language={},numbers=none,caption={Comandos de verificación (AGENTS.md \S 8).}]
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo clippy -p sii --no-default-features -- -D warnings
+cargo test --workspace --all-features
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
+
+# una sola suite
+cargo test -p sii --test dte_model --all-features
+cargo test -p sii-sim --test simulator_tests
+\end{lstlisting}
+
+% =====================================================================
+\section{Integración y entrega continuas}
+\label{sec:ci}
+
+\texttt{.github/workflows/ci.yml} (único \emph{workflow} del repositorio) se ejecuta en
+\texttt{push} a \texttt{main}, \texttt{develop} y \texttt{develop-AGENTS}, en \emph{pull requests} y a
+mano (\texttt{workflow\_dispatch}). Un trabajo \texttt{check} corre en una matriz
+\texttt{ubuntu-latest}, \texttt{macos-latest} y \texttt{windows-latest} (\texttt{fail-fast: false})
+con estos pasos:
+
+\begin{enumerate}
+  \item \texttt{actions/checkout@v4};
+  \item \texttt{dtolnay/rust-toolchain@stable} con \texttt{clippy} y \texttt{rustfmt};
+  \item \texttt{Swatinem/rust-cache@v2};
+  \item \texttt{cargo fmt -{}-all -{}-check};
+  \item \texttt{cargo clippy -{}-workspace -{}-all-targets -{}-all-features -{}- -D warnings};
+  \item \texttt{cargo clippy -p sii -{}-no-default-features -{}- -D warnings};
+  \item \texttt{cargo test -{}-workspace -{}-all-features};
+  \item \texttt{cargo doc -{}-workspace -{}-no-deps -{}-all-features} con \texttt{RUSTDOCFLAGS=-D warnings}.
+\end{enumerate}
+
+\textbf{Entrega.} No hay \emph{workflow} de publicación: la publicación en crates.io es manual y la
+hace el dueño siguiendo \texttt{docs/md/release.md} (sección~\ref{sec:despliegue}). La
+documentación para personas se regenera con \texttt{docs/build-docs.sh}; el repositorio no tiene
+hoy un \emph{workflow} de documentación.
+
+% =====================================================================
+\section{Configuración}
+\label{sec:configuracion}
+
+La biblioteca \texttt{sii} \textbf{no lee variables de entorno} ni archivos de configuración: todo
+se pasa por la API (ambiente, transporte, \texttt{Clock}, \texttt{Signer}, CAF). La configuración
+existente es la siguiente.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{7.8cm}@{}}
+\caption{Variables de entorno.}\label{tab:env}\\
+\toprule
+\textbf{Variable} & \textbf{Usada por} & \textbf{Descripción} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\texttt{SII\_CERT\_PASSWORD} & \texttt{sii-cli} & Contraseña del certificado PKCS\#12 (\texttt{.p12}/\texttt{.pfx}) indicado con \texttt{-{}-cert}. Obligatoria al abrir un PKCS\#12; no se acepta como argumento (SEC-03). \\
+\texttt{PLANTUML} & \texttt{docs/build-docs.sh} & Ruta al ejecutable de PlantUML para regenerar diagramas. \\
+\texttt{RUSTDOCFLAGS} & CI & \texttt{-D warnings} al generar la documentación. \\
+\texttt{CARGO\_TERM\_COLOR} & CI & \texttt{always}. \\
+\end{longtable}
+
+No existe \texttt{.env.example}: ningún componente lee un archivo \texttt{.env}.
+
+\textbf{Configuración del simulador.} \texttt{sii-sim -{}-listen} (por omisión
+\texttt{127.0.0.1:8080}), \texttt{-{}-scenario} (\texttt{aceptado}, \texttt{rechazado},
+\texttt{en\_proceso}, \texttt{token\_invalido}, \texttt{upload\_rechazado}, \texttt{semilla\_error};
+por omisión \texttt{aceptado}), \texttt{-{}-scenario-file} (JSON de \texttt{ScenarioConfig} con
+\texttt{default\_scenario}, \texttt{fixed\_seed}, \texttt{fixed\_token} y \texttt{track\_statuses}
+por \emph{track ID}) y \texttt{-{}-quiet}. Sin semilla fija, el simulador entrega
+\texttt{0079009845665}; sin token fijo, \texttt{SIM\_TOKEN\_79009845}.
+
+\textbf{Valores por omisión de la CLI:} \texttt{-{}-fch-resol} \texttt{2026-01-01},
+\texttt{-{}-nro-resol} \texttt{0}, \texttt{-{}-operacion venta}, \texttt{-{}-tipo-libro mensual},
+\texttt{-{}-tipo-envio total}, \texttt{-{}-format xml}.
+
+% =====================================================================
+\section{Despliegue y distribución}
+\label{sec:despliegue}
+
+sii-sdk no es un servicio: no se despliega en servidores. Se distribuye como crates en crates.io
+(planificado; la versión 0.1.0 aún no está publicada) y como binarios compilables con Cargo.
+
+\begin{enumerate}
+  \item \textbf{Verificación previa:} los cinco comandos de la sección~\ref{sec:pruebas} y
+        \texttt{cargo publish -{}-dry-run -p sii}.
+  \item \textbf{Orden obligatorio de publicación} (\texttt{docs/md/release.md} §4): \texttt{sii}
+        $\rightarrow$ esperar la indexación $\rightarrow$ \texttt{sii-sim} $\rightarrow$
+        \texttt{sii-cli}, porque los dos últimos dependen de \texttt{sii} por versión.
+  \item \textbf{Etiquetado} en git tras publicar (\texttt{docs/md/release.md} §5).
+\end{enumerate}
+
+Cada crate limita lo que se empaqueta con \texttt{include = ["src/**", "Cargo.toml",
+"README.md", "LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]}. Para un host, integrar el SDK es agregar
+\texttt{sii} como dependencia con las features que necesite (por ejemplo \texttt{http} y
+\texttt{pkcs12}).
+
+% =====================================================================
+\section{Operación}
+\label{sec:operacion}
+
+\subsection{Uso operativo con la CLI}
+
+\begin{lstlisting}[language={},numbers=none,caption={Ejemplo de operación contra el simulador HTTP local.}]
+# terminal 1: simulador
+sii-sim --listen 127.0.0.1:8080 --scenario aceptado
+
+# terminal 2: emitir y enviar (la contrasena va en la variable de entorno)
+export SII_CERT_PASSWORD=...
+sii dte build --input factura.json --output dte.xml
+sii dte timbrar --dte dte.xml --caf caf.xml --output timbrado.xml
+sii dte firmar --dte timbrado.xml --cert cert.p12 --ambiente certificacion --output firmado.xml
+sii envio enviar --dte firmado.xml --cert cert.p12 --ambiente certificacion \
+    --sim-url http://127.0.0.1:8080
+sii envio estado <TRACK_ID> --rut-emisor 76.086.428-5 --cert cert.p12 \
+    --ambiente certificacion --sim-url http://127.0.0.1:8080
+\end{lstlisting}
+
+\subsection{Responsabilidades del host en operación}
+
+\begin{itemize}
+  \item Persistir el siguiente folio disponible por tipo y emisor, y no reutilizar folios.
+  \item Custodiar el CAF y el certificado (contienen llaves privadas).
+  \item Reutilizar el token mientras sea válido y obtener uno nuevo cuando el SII lo rechace.
+  \item Consultar periódicamente el estado de los envíos y guardar \texttt{DetalleEnvio.raw\_xml}
+        como evidencia.
+  \item Generar el PDF417 a partir de \texttt{ted\_pdf417\_data()} para la representación impresa.
+\end{itemize}
+
+\subsection{Diagnóstico de errores}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{10.4cm}@{}}
+\caption{Errores frecuentes y causa probable.}\label{tab:errores}\\
+\toprule
+\textbf{Error} & \textbf{Causa probable y acción} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\texttt{InvalidRut} & RUT mal escrito o DV incorrecto. Revisar con \texttt{compute\_dv}. \\
+\texttt{FolioOutOfRange} & Folio fuera del CAF; usar otro folio o un CAF nuevo. \\
+\texttt{InvalidCaf} / \texttt{CafSignature} & CAF mal formado, llaves inconsistentes o \texttt{FRMA} inválida para la llave pública del SII entregada. \\
+\texttt{DteValidation} & Regla de negocio incumplida (líneas, referencias, totales, tipo de sobre, CAF de otro tipo o emisor). El mensaje indica la regla. \\
+\texttt{Signature} / \texttt{Crypto} & Certificado o llave inválidos; algoritmo no soportado. \\
+\texttt{Auth} & Semilla vacía o token rechazado por el SII (p. ej. \texttt{ESTADO 11}, escenario \texttt{token\_invalido}). \\
+\texttt{Transport} & Falla de red, o carga rechazada por el SII (\texttt{STATUS} distinto de 0, p. ej. 5 = token no autenticado en el simulador). \\
+\texttt{Xml} & Respuesta del SII sin los elementos esperados. \\
+\end{longtable}
+
+% =====================================================================
+\section{Limitaciones conocidas}
+\label{sec:limitaciones}
+
+\begin{itemize}
+  \item \textbf{Sin certificación real.} El SDK no se ha probado contra el SII con certificado y
+        CAF reales (CERT-99 pendiente). Los \emph{fixtures} son ficticios.
+  \item \textbf{Tipos de DTE.} Solo 33, 34, 39, 41, 52, 56 y 61. No hay 43, 46, 110, 111 ni 112, ni
+        cesión electrónica (AEC).
+  \item \textbf{Boletas.} El \emph{builder} 39 calcula el IVA sobre montos de línea netos; además,
+        el envío de boletas se hace por \texttt{DTEUpload} igual que el resto. Ambos puntos deben
+        validarse contra la normativa y los servicios vigentes del SII durante CERT-99.
+  \item \textbf{URL fijas por ambiente.} \texttt{SiiClient} usa las URL de \texttt{Ambiente}; para
+        apuntar al simulador se usa \texttt{SimTransport}, que reescribe las URL.
+  \item \textbf{Sin reintentos ni consulta periódica.} El cliente hace una petición por llamada.
+  \item \textbf{Simulador permisivo.} \texttt{sii-sim} no verifica la firma de la semilla ni de
+        los sobres; responde según el escenario configurado.
+  \item \textbf{Sin instrumentación.} La feature \texttt{tracing} está vacía y \texttt{tracing}
+        no se usa.
+  \item \textbf{Sin descarga de CAF} ni generación del PDF del documento.
+  \item \textbf{Sin \emph{benchmarks}.}
+\end{itemize}
+
+% =====================================================================
+\section{Deuda técnica}
+\label{sec:deuda}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}p{9.8cm}@{}}
+\caption{Deuda técnica observada al redactar este informe.}\label{tab:deuda}\\
+\toprule
+\textbf{Tema} & \textbf{Detalle} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+Diagramas desalineados con el código & Varios diagramas de HDOC-01 siguen la API objetivo de \texttt{.ai-context/public-api.md} y no la implementada: el tipo \texttt{DteFirmado} y el método \texttt{DteTimbrado::firmar} no existen (se firma con \texttt{sign\_dte}); \texttt{EnvioDte::nuevo} recibe \texttt{(rut\_emisor, rut\_envia, fch\_resol, nro\_resol)} y no un ambiente; \texttt{Signer::sign} recibe solo los datos; el ID del documento es \texttt{F\{folio\}T\{tipo\}}; \texttt{REC} se clasifica como en proceso; no existe la variante ``aceptado con reparos''. El detalle está en el informe de diagramas. \\
+\texttt{public-api.md} desactualizado & Describe \texttt{DteFirmado}, \texttt{agregar\_dte} y \texttt{firmar(\&dyn Signer)} que no existen. \\
+Módulo \texttt{folio} & \texttt{.ai-context/architecture.md} §1 lista un módulo \texttt{folio} (rango, siguiente folio, agotamiento) que no existe en \texttt{crates/sii/src}. \\
+\texttt{implementation-status.md} atrasado & Aún marca SIM-01, CLI-01 y DOCS-01 como pendientes y cita 128 pruebas. \\
+\texttt{SiiClient::enviar} sin firma & Si el sobre no trae XML firmado (\texttt{with\_signed\_xml}), \texttt{enviar} serializa el sobre sin firmar con un reloj fijo en la época Unix. Sería más seguro exigir el sobre firmado. \\
+Rechazo de carga como error & Un \texttt{STATUS} distinto de 0 en \texttt{DTEUpload} es \texttt{Error::Transport}; conviene evaluar si debe ser un valor de dominio (ADR-04) o un error propio. \\
+Duplicación en \emph{builders} & Los siete \emph{builders} de \texttt{dte.rs} repiten la lógica de folio, fecha, emisor y suma de neto/exento; \texttt{dte.rs} tiene 3.070 líneas. \\
+CI sin versión fija de Rust & \texttt{dtolnay/rust-toolchain@stable} puede introducir \emph{lints} nuevos y romper la CI sin cambios en el código. \\
+Dependencia \texttt{tracing} sin uso & Declarada en el workspace y como feature, sin código asociado. \\
+Colisión de nombres en \texttt{cargo doc} & La biblioteca \texttt{sii} y el binario \texttt{sii} comparten nombre; \texttt{sii-cli} usa \texttt{doc = false} en el binario para evitarla (brecha anotada en \texttt{implementation-status.md}). \\
+Cifras del README & El README raíz indica ``140+ pruebas''; el conteo actual es 146 funciones \texttt{\#[test]} y 14 doc-tests. \\
+\emph{Fixtures} duplicados & \texttt{tests/fixtures/} en la raíz del workspace contiene copias idénticas de \texttt{dte-33.xml} a \texttt{dte-61.xml} de \texttt{crates/sii/tests/fixtures/}. \\
+\end{longtable}
+
+% =====================================================================
+\section{Hoja de ruta}
+\label{sec:roadmap}
+
+Tareas pendientes según \texttt{tasks/README.md} y \texttt{.ai-context/handoff.md}:
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.4cm}>{\raggedright\arraybackslash}p{7.6cm}>{\raggedright\arraybackslash}p{4.0cm}@{}}
+\caption{Trabajo pendiente.}\label{tab:roadmap}\\
+\toprule
+\textbf{ID} & \textbf{Descripción} & \textbf{Responsable / estado} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+HDOC-02 & Informe técnico e informe de diagramas (este documento). & En curso. \\
+HDOC-03 & Informe legal e informe de seguridad. & Pendiente. \\
+HDOC-04 & Guía de integración e informe de pruebas. & Pendiente. \\
+Publicación & Publicar \texttt{sii}, \texttt{sii-sim} y \texttt{sii-cli} 0.1.0 en crates.io (\texttt{docs/md/release.md}). & Dueño, pendiente. \\
+CERT-99 & Certificación contra \emph{maullin} con certificado y CAF reales. & Dueño, pendiente. \\
+Integración & Tareas nuevas en \texttt{rework-sistema-facturacion} y \texttt{f29-iva} para usar \texttt{sii} tras la publicación. & Planificado (otros repos). \\
+Alcance & Tipos 46 y 110/111/112, descarga automática de CAF. & Decisión pendiente del dueño. \\
+\end{longtable}
+
+% =====================================================================
+\section{Glosario}
+\label{sec:glosario}
+
+\begin{glosario}
+  \termino{AEC}{Archivo Electrónico de Cesión: cesión de una factura electrónica (no implementado).}
+  \termino{Ambiente}{Certificación (\emph{maullin}, pruebas) o producción (\emph{palena}) del SII.}
+  \termino{C14N}{Canonical XML 1.0: forma normalizada de un XML que se usa para calcular firmas.}
+  \termino{CAF}{Código de Autorización de Folios: XML del SII con el rango de folios autorizado y la llave RSA para el timbre.}
+  \termino{Carátula}{Encabezado de un sobre o libro con RUT, resolución, fecha de firma y resumen.}
+  \termino{DD}{Datos del documento que se timbran dentro del TED.}
+  \termino{DTE}{Documento Tributario Electrónico.}
+  \termino{Emisor}{Contribuyente que emite el DTE.}
+  \termino{Envío}{Sobre XML (\texttt{EnvioDTE}/\texttt{EnvioBOLETA}) que agrupa DTE firmados.}
+  \termino{Folio}{Número correlativo de un DTE, dentro del rango del CAF.}
+  \termino{FRMA}{Firma del SII sobre los datos de autorización del CAF.}
+  \termino{FRMT}{Firma RSA-SHA1 del \texttt{DD} hecha con la llave del CAF.}
+  \termino{Host}{Software que usa el SDK.}
+  \termino{IECV}{Información Electrónica de Libros de Compra y Venta.}
+  \termino{IVA}{Impuesto al Valor Agregado; tasa del 19\,\% aplicada por el SDK.}
+  \termino{MSRV}{Versión mínima de Rust soportada (1.85).}
+  \termino{PDF417}{Código de barras bidimensional que representa el TED en el documento impreso.}
+  \termino{Receptor}{Quien recibe el DTE.}
+  \termino{RUT}{Rol Único Tributario, con dígito verificador módulo 11.}
+  \termino{Sans-IO}{Diseño en que la lógica no realiza E/S; la red y el reloj se inyectan.}
+  \termino{Semilla / Token}{Desafío del SII que se firma para obtener un token de sesión.}
+  \termino{SII}{Servicio de Impuestos Internos de Chile.}
+  \termino{TED}{Timbre Electrónico del DTE.}
+  \termino{Track ID}{Identificador que asigna el SII a un envío para consultar su estado.}
+  \termino{XMLDSig}{Estándar W3C de firma digital de documentos XML.}
+\end{glosario}
+
+% =====================================================================
+\section{Referencias}
+\label{sec:referencias}
+
+\begin{itemize}
+  \item Repositorio: \url{https://github.com/Demiannnnnn/sii-sdk} (campo \texttt{repository} del \texttt{Cargo.toml}).
+  \item \texttt{docs/md/dte-spec.md}: especificación normativa de formato DTE usada por el SDK, con sus fuentes oficiales del SII.
+  \item \texttt{docs/md/simulator-spec.md}: especificación del simulador.
+  \item \texttt{docs/md/release.md}: guía de publicación.
+  \item \texttt{.ai-context/}: dominio, arquitectura, restricciones, modelo de seguridad, API objetivo y estado.
+  \item \texttt{tasks/README.md}: plan de tareas.
+  \item W3C, \emph{XML Signature Syntax and Processing} y \emph{Canonical XML 1.0}.
+\end{itemize}
+
+% =====================================================================
+\appendix
+\section{Índice de diagramas}
+\label{sec:anexo-diagramas}
+
+Todos los diagramas del repositorio se incluyen en este informe. Sus fuentes PlantUML están en
+\texttt{docs/diagramas/fuentes/} y las imágenes generadas en \texttt{docs/diagramas/png/} y
+\texttt{docs/diagramas/svg/}. El informe de diagramas los presenta a página completa con su
+explicación detallada.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}p{4.4cm}>{\raggedright\arraybackslash}p{5.0cm}@{}}
+\caption{Diagramas y su ubicación en este informe.}\label{tab:anexo-diagramas}\\
+\toprule
+\textbf{Fuente} & \textbf{Tipo} & \textbf{Figura} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\texttt{contexto.puml} & Contexto C4 nivel 1 & Figura~\ref{fig:contexto} \\
+\texttt{componentes.puml} & Componentes C4 niveles 2--3 & Figura~\ref{fig:componentes} \\
+\texttt{clases-dominio.puml} & Clases del dominio & Figura~\ref{fig:clases} \\
+\texttt{ecosistema.puml} & Integración en el ecosistema & Figura~\ref{fig:ecosistema} \\
+\texttt{flujo-timbraje-firma.puml} & Actividad & Figura~\ref{fig:flujo} \\
+\texttt{secuencia-autenticacion.puml} & Secuencia & Figura~\ref{fig:sec-auth} \\
+\texttt{secuencia-emision-envio.puml} & Secuencia & Figura~\ref{fig:sec-emision} \\
+\texttt{secuencia-consulta-estado.puml} & Secuencia & Figura~\ref{fig:sec-estado} \\
+\texttt{estados-dte.puml} & Estados & Figura~\ref{fig:estados-dte} \\
+\texttt{estados-envio.puml} & Estados & Figura~\ref{fig:estados-envio} \\
+\end{longtable}
+
+No hay diagramas de modelo de datos (sin base de datos), de casos de uso (sin interfaz de usuario
+propia) ni de despliegue (no es un servicio), conforme a la tabla de aplicabilidad del estándar de
+documentación (\texttt{.ai-context/docs-standard.md} §2).
+
+\section{Tipos de DTE soportados}
+\label{sec:anexo-tipos}
+
+\begin{longtable}{@{}>{\raggedleft\arraybackslash}p{1.2cm}>{\raggedright\arraybackslash}p{3.8cm}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{2.0cm}>{\raggedright\arraybackslash}p{3.6cm}@{}}
+\caption{Tipos de DTE (\texttt{codes::TipoDte}).}\label{tab:anexo-tipos}\\
+\toprule
+\textbf{Código} & \textbf{Variante} & \textbf{\emph{Builder}} & \textbf{Sobre} & \textbf{Regla particular} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+33 & \texttt{FacturaAfecta} & \texttt{FacturaAfectaBuilder} & EnvioDTE & Neto $>0$; IVA 19\,\%. \\
+34 & \texttt{FacturaExenta} & \texttt{FacturaExentaBuilder} & EnvioDTE & Exento $>0$; sin IVA. \\
+39 & \texttt{Boleta} & \texttt{BoletaBuilder} & EnvioBOLETA & Neto $>0$; receptor por omisión consumidor final. \\
+41 & \texttt{BoletaExenta} & \texttt{BoletaExentaBuilder} & EnvioBOLETA & Exento $>0$. \\
+52 & \texttt{GuiaDespacho} & \texttt{GuiaDespachoBuilder} & EnvioDTE & \texttt{IndTraslado} 1..9. \\
+56 & \texttt{NotaDebito} & \texttt{NotaDebitoBuilder} & EnvioDTE & Referencia con \texttt{CodRef} y razón. \\
+61 & \texttt{NotaCredito} & \texttt{NotaCreditoBuilder} & EnvioDTE & Referencia; total 0 solo con \texttt{CodRef = 2}. \\
+\end{longtable}
+
+\end{document}
