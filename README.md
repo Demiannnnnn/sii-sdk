@@ -232,13 +232,16 @@ fn emitir_factura(caf_xml: &[u8], cert_signer: &dyn Signer) -> Result<Vec<u8>, B
 ### Envío y Consulta de Estado con `SiiClient`
 
 ```rust
-use sii::client::{EstadoEnvio, SiiClient, TrackId};
+use sii::client::{EstadoEnvio, ResultadoUpload, SiiClient};
 use sii::codes::Ambiente;
 use sii::transport::HttpTransport;
 use sii::signature::Signer;
+use sii::types::Rut;
 
 fn enviar_al_sii(
-    envio_xml: &[u8],
+    envio_xml_firmado: &[u8],
+    rut_envia: Rut,
+    rut_emisor: Rut,
     signer: &dyn Signer,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let transport = HttpTransport::new();
@@ -247,9 +250,16 @@ fn enviar_al_sii(
     // 1. Obtener Token de autenticación (solicita semilla y la firma)
     let token = client.obtener_token(signer)?;
 
-    // 2. Subir sobre de envío
-    let track_id = client.enviar(envio_xml, &token)?;
-    println!("Envío aceptado por el SII. Track ID asignado: {}", track_id);
+    // 2. Subir sobre de envío firmado (sin firma: Err(Error::EnvioSinFirma), no se sube nada)
+    let track_id = match client.enviar_raw(rut_envia, rut_emisor, envio_xml_firmado, &token)? {
+        ResultadoUpload::Recibido(track_id) => track_id,
+        ResultadoUpload::Rechazado(rechazo) => {
+            // ADR-04: el rechazo de la subida (STATUS != 0) es un valor de dominio
+            eprintln!("Subida rechazada (STATUS {}): {}", rechazo.status, rechazo.glosa);
+            return Ok(());
+        }
+    };
+    println!("Envío recibido por el SII. Track ID asignado: {}", track_id);
 
     // 3. Consultar estado asíncrono
     let estado = client.estado(&track_id, &token)?;

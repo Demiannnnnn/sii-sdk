@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (breaking)
+
+- `sii::SiiClient::{enviar, enviar_boleta, enviar_raw}` now return `Result<ResultadoUpload>` instead of
+  `Result<TrackId>`. An upload rejected by the SII (`STATUS` other than 0) is the domain value
+  `ResultadoUpload::Rechazado(RechazoUpload { status, glosa })` (ADR-04), no longer `Error::Transport`.
+  Use `ResultadoUpload::track_id()` / `rechazo()` or match on the variants (TASK-FIX-10).
+- Unsigned envelopes are never uploaded: `enviar`/`enviar_boleta` require the signed XML attached with
+  `with_signed_xml`/`set_signed_xml` (they no longer serialize and upload an unsigned envelope), and every
+  upload path checks that the root ends with the envelope `<Signature>`. Otherwise they return the new
+  `Error::EnvioSinFirma` without sending any request.
+- `sii` CLI: `envio enviar` reports an SII upload rejection with its `STATUS` and glosa.
+
+### Added
+
+- `sii::client::{ResultadoUpload, RechazoUpload}` (re-exported at the crate root) and `Error::EnvioSinFirma`.
+
 ## [0.1.0] - 2026-11-22
 
 ### Added

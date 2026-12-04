@@ -43,6 +43,6 @@ qué existe hoy.
 - `auth::firmar_semilla(semilla, &dyn Signer) -> SolicitudToken`.
 - `SiiClient::<T: Transport>::new(ambiente, transport)` con:
   - `obtener_token(&dyn Signer) -> Result<Token, Error>`,
-  - `enviar(&EnvioDte, &Token) -> Result<TrackId, Error>`,
+  - `enviar(&EnvioDte, &Token) -> Result<ResultadoUpload, Error>` (también `enviar_boleta`, `enviar_raw`): exige el sobre firmado (`with_signed_xml`); sin firma → `Err(Error::EnvioSinFirma)` sin petición. `ResultadoUpload::Recibido(TrackId)` | `ResultadoUpload::Rechazado(RechazoUpload { status, glosa })` si `STATUS` ≠ 0 (ADR-04, TASK-FIX-10),
   - `estado(TrackId, &Token) -> Result<EstadoEnvio, Error>` (donde `EstadoEnvio` incluye `Aceptado`/`Rechazado`/`EnProceso` — ADR-04).
 - `trait Transport` — `MemoryTransport` (tests), `HttpTransport` (feature `http`).

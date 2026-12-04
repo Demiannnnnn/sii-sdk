@@ -67,6 +67,13 @@ pub enum Error {
     #[error("authentication error: {0}")]
     Auth(String),
 
+    /// The envelope has no enveloped `XMLDSig` signature on its root, so it is not
+    /// uploaded (the SII only accepts signed envelopes, `docs/md/dte-spec.md` §6-§7).
+    #[error(
+        "envelope is not signed: sign it (e.g. EnvioDte::firmar) and attach it with with_signed_xml before uploading"
+    )]
+    EnvioSinFirma,
+
     /// Transport or communication error with external services or network.
     #[error("transport error: {0}")]
     Transport(String),
