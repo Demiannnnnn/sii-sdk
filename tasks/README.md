@@ -72,6 +72,13 @@ tasks/
 | ID | Tarea | Depende de | Estado |
 |:--|:--|:--|:--|
 | [HDOC-01](hdoc/task-01-estructura-diagramas-readme.md) | Estructura de docs para humanos, diagramas y README robusto | — | ✅ |
-| [HDOC-02](hdoc/task-02-informe-tecnico.md) | Informe técnico e informe de diagramas | HDOC-01 | ⬜ |
+| [HDOC-02](hdoc/task-02-informe-tecnico.md) | Informe técnico e informe de diagramas | HDOC-01 | ✅ |
 | [HDOC-03](hdoc/task-03-legal-seguridad.md) | Informe legal e informe de seguridad | HDOC-01 | ⬜ |
 | [HDOC-04](hdoc/task-04-despliegue-pruebas-usuario.md) | Despliegue/integración, pruebas | HDOC-01 | ⬜ |
+
+## Hallazgos de HDOC-02 (2026-12-04)
+
+| ID | Tarea | Depende de | Estado |
+|:--|:--|:--|:--|
+| [FIX-10](fix/task-10-envio-sin-firma-y-rechazo-upload.md) | `SiiClient::enviar` no debe subir un sobre sin firmar; rechazo del upload como valor de dominio | — | ⬜ |
+| [DOCS-02](docs/task-02-diagramas-vs-api-real.md) | Alinear `.puml` y `public-api.md` con la API implementada | HDOC-02 | ⬜ |
