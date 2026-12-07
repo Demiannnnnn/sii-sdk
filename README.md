@@ -366,16 +366,16 @@ sii-sdk/
 
 ## 13. Documentación para humanos
 
-Los informes técnicos, normativos y operativos se generan a partir de fuentes LaTeX y Markdown en formatos PDF y DOCX listos para consulta:
+Los informes se escriben en LaTeX (`docs/informes/<slug>/`) y **no se versionan compilados**: `.github/workflows/docs.yml` los compila en cada merge a `develop-AGENTS` y los publica en la release [`docs-latest`](https://github.com/Demiannnnnn/sii-sdk/releases/tag/docs-latest). Para generarlos localmente: `docs/build-docs.sh`.
 
 | Documento | Descripción | Formatos |
 |:--|:--|:--|
-| **Informe Técnico** | Resumen ejecutivo, arquitectura, stack detallado con versiones exactas, modelo de datos y configuración. | [PDF](docs/informes/informe-tecnico/informe-tecnico.pdf) · [DOCX](docs/informes/informe-tecnico/informe-tecnico.docx) *(HDOC-02)* |
-| **Informe Legal** | Matriz de cumplimiento normativo chileno (DL 825, Ley 19.799, resoluciones del SII). | [PDF](docs/informes/informe-legal/informe-legal.pdf) · [DOCX](docs/informes/informe-legal/informe-legal.docx) *(HDOC-03)* |
-| **Informe de Diagramas** | Explicación detallada a página completa de todos los diagramas de arquitectura y secuencia. | [PDF](docs/informes/informe-diagramas/informe-diagramas.pdf) · [DOCX](docs/informes/informe-diagramas/informe-diagramas.docx) *(HDOC-02)* |
-| **Informe de Seguridad** | Modelo de amenazas (STRIDE), gestión de llaves criptográficas y auditoría. | [PDF](docs/informes/informe-seguridad/informe-seguridad.pdf) · [DOCX](docs/informes/informe-seguridad/informe-seguridad.docx) *(HDOC-03)* |
-| **Guía de Integración** | Guía paso a paso para desarrolladores de ERPs y sistemas de punto de venta. | [PDF](docs/informes/guia-integracion/guia-integracion.pdf) · [DOCX](docs/informes/guia-integracion/guia-integracion.docx) *(HDOC-04)* |
-| **Informe de Pruebas** | Estrategia de pruebas, pirámide de testing y resultados de verificación. | [PDF](docs/informes/informe-pruebas/informe-pruebas.pdf) · [DOCX](docs/informes/informe-pruebas/informe-pruebas.docx) *(HDOC-04)* |
+| **Informe Técnico** | Resumen ejecutivo, arquitectura, stack detallado con versiones exactas, modelo de datos y configuración. | [PDF](https://github.com/Demiannnnnn/sii-sdk/releases/download/docs-latest/informe-tecnico.pdf) · [DOCX](https://github.com/Demiannnnnn/sii-sdk/releases/download/docs-latest/informe-tecnico.docx) *(HDOC-02)* |
+| **Informe Legal** | Matriz de cumplimiento normativo chileno (DL 825, Ley 19.799, resoluciones del SII). | [PDF](https://github.com/Demiannnnnn/sii-sdk/releases/download/docs-latest/informe-legal.pdf) · [DOCX](https://github.com/Demiannnnnn/sii-sdk/releases/download/docs-latest/informe-legal.docx) *(HDOC-03)* |
+| **Informe de Diagramas** | Explicación detallada a página completa de todos los diagramas de arquitectura y secuencia. | [PDF](https://github.com/Demiannnnnn/sii-sdk/releases/download/docs-latest/informe-diagramas.pdf) · [DOCX](https://github.com/Demiannnnnn/sii-sdk/releases/download/docs-latest/informe-diagramas.docx) *(HDOC-02)* |
+| **Informe de Seguridad** | Modelo de amenazas (STRIDE), gestión de llaves criptográficas y auditoría. | [PDF](https://github.com/Demiannnnnn/sii-sdk/releases/download/docs-latest/informe-seguridad.pdf) · [DOCX](https://github.com/Demiannnnnn/sii-sdk/releases/download/docs-latest/informe-seguridad.docx) *(HDOC-03)* |
+| **Guía de Integración** | Guía paso a paso para desarrolladores de ERPs y sistemas de punto de venta. | [PDF](https://github.com/Demiannnnnn/sii-sdk/releases/download/docs-latest/guia-integracion.pdf) · [DOCX](https://github.com/Demiannnnnn/sii-sdk/releases/download/docs-latest/guia-integracion.docx) *(HDOC-04)* |
+| **Informe de Pruebas** | Estrategia de pruebas, pirámide de testing y resultados de verificación. | [PDF](https://github.com/Demiannnnnn/sii-sdk/releases/download/docs-latest/informe-pruebas.pdf) · [DOCX](https://github.com/Demiannnnnn/sii-sdk/releases/download/docs-latest/informe-pruebas.docx) *(HDOC-04)* |
 
 ---
 

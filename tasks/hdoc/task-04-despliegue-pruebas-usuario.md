@@ -29,13 +29,13 @@ Repositorio: `sii-sdk` (tipo: lib; API HTTP: no; interfaz de usuario: no).
   repositorio (Cargo.toml/package.json, migraciones, código, CI, `.env.example`, `tasks/`). Lo no implementado se
   declara "planificado (TASK-XXX)". Cifras legales (tasas, topes, plazos) con fuente y fecha.
 - No cambies código de producto (salvo lo que pida explícitamente esta tarea). No borres contenido: mover sí.
-- Corre `docs/build-docs.sh` y `docs/build-docs.sh --check`; los PDF/DOCX/PNG/SVG generados se commitean.
+- Corre `docs/build-docs.sh` y `docs/build-docs.sh --check`; se commitean los PNG/SVG; los PDF/DOCX se generan localmente para revisarlos y NO se versionan (los publica `.github/workflows/docs.yml` en la release `docs-latest`, DOCOPS-01).
 - Revisa visualmente al menos la primera y una página interior de cada PDF (convierte a PNG si necesitas mirar)
   para detectar texto desbordado, figuras ilegibles o caracteres rotos; corrige antes de commitear.
 
 ## 4. Criterios de aceptación
 
-- [ ] Documentos compilados en PDF y DOCX y enlazados desde la tabla Documentación del README.
+- [ ] Documentos compilados en PDF y DOCX (localmente) y enlazados desde la tabla Documentación del README a `releases/download/docs-latest/`.
 - [ ] `docs/build-docs.sh --check` pasa; verificación de AGENTS.md sin regresiones.
 - [ ] Reporte con la salida real de los comandos y la lista de archivos generados (con número de páginas de cada PDF).
 

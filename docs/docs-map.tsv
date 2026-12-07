@@ -1,0 +1,53 @@
+# docs-map.tsv — áreas de código → documentación que debe actualizarse en la misma rama (DOCOPS-01).
+# Formato: <patrón de código><TAB><docs separados por coma>. Lo usa docs/check-drift.sh.
+# Informes planificados (HDOC-03/04) con su ruta final: informe-legal, informe-seguridad, guia-integracion, informe-pruebas.
+
+# Workspace, lints y CI
+Cargo.toml	docs/informes/informe-tecnico/, .ai-context/architecture.md, README.md
+clippy.toml	docs/informes/informe-tecnico/, .ai-context/conventions.md
+rustfmt.toml	docs/informes/informe-tecnico/, .ai-context/conventions.md
+.github/workflows/*	docs/informes/informe-tecnico/, docs/informes/informe-pruebas/, docs/md/release.md, README.md
+
+# Crate sii: modelo DTE, TED, CAF y tipos
+crates/sii/src/dte.rs	docs/diagramas/fuentes/clases-dominio.puml, docs/diagramas/fuentes/estados-dte.puml, docs/informes/informe-tecnico/, docs/informes/informe-diagramas/, docs/md/dte-spec.md, .ai-context/public-api.md, .ai-context/domain.md
+crates/sii/src/types.rs	docs/diagramas/fuentes/clases-dominio.puml, docs/informes/informe-tecnico/, docs/md/dte-spec.md, .ai-context/public-api.md, .ai-context/domain.md
+crates/sii/src/codes.rs	docs/diagramas/fuentes/clases-dominio.puml, docs/informes/informe-tecnico/, docs/md/dte-spec.md, .ai-context/public-api.md
+crates/sii/src/ted.rs	docs/diagramas/fuentes/flujo-timbraje-firma.puml, docs/informes/informe-tecnico/, docs/informes/informe-diagramas/, docs/md/dte-spec.md, .ai-context/public-api.md
+crates/sii/src/caf.rs	docs/diagramas/fuentes/flujo-timbraje-firma.puml, docs/informes/informe-tecnico/, docs/informes/informe-seguridad/, .ai-context/public-api.md, .ai-context/security-model.md
+
+# Crate sii: firma y certificados (seguridad)
+crates/sii/src/signature.rs	docs/diagramas/fuentes/flujo-timbraje-firma.puml, docs/informes/informe-tecnico/, docs/informes/informe-seguridad/, .ai-context/public-api.md, .ai-context/security-model.md
+crates/sii/src/cert_loader.rs	docs/informes/informe-tecnico/, docs/informes/informe-seguridad/, .ai-context/public-api.md, .ai-context/security-model.md
+
+# Crate sii: envío, libros y estado
+crates/sii/src/envio.rs	docs/diagramas/fuentes/secuencia-emision-envio.puml, docs/diagramas/fuentes/estados-envio.puml, docs/informes/informe-tecnico/, docs/informes/informe-diagramas/, docs/md/dte-spec.md, .ai-context/public-api.md
+crates/sii/src/libro.rs	docs/diagramas/fuentes/clases-dominio.puml, docs/informes/informe-tecnico/, docs/md/dte-spec.md, .ai-context/public-api.md
+
+# Crate sii: autenticación, transporte y cliente (E/S detrás de Transport)
+crates/sii/src/auth.rs	docs/diagramas/fuentes/secuencia-autenticacion.puml, docs/informes/informe-tecnico/, docs/informes/informe-diagramas/, docs/informes/informe-seguridad/, .ai-context/public-api.md, .ai-context/security-model.md
+crates/sii/src/transport.rs	docs/diagramas/fuentes/componentes.puml, docs/diagramas/fuentes/secuencia-consulta-estado.puml, docs/informes/informe-tecnico/, .ai-context/public-api.md, .ai-context/architecture.md
+crates/sii/src/client.rs	docs/diagramas/fuentes/componentes.puml, docs/diagramas/fuentes/secuencia-emision-envio.puml, docs/diagramas/fuentes/secuencia-consulta-estado.puml, docs/informes/informe-tecnico/, docs/informes/guia-integracion/, .ai-context/public-api.md
+
+# Crate sii: API pública, errores y resto
+crates/sii/src/error.rs	docs/informes/informe-tecnico/, docs/informes/guia-integracion/, .ai-context/public-api.md
+crates/sii/src/lib.rs	docs/diagramas/fuentes/componentes.puml, docs/informes/informe-tecnico/, docs/informes/guia-integracion/, .ai-context/public-api.md, README.md
+crates/sii/src/*	docs/diagramas/fuentes/componentes.puml, docs/informes/informe-tecnico/, .ai-context/public-api.md
+crates/sii/Cargo.toml	docs/informes/informe-tecnico/, .ai-context/architecture.md, README.md, docs/md/release.md
+crates/sii/tests/*	docs/informes/informe-pruebas/, docs/informes/informe-tecnico/
+
+# Crate sii-cli
+crates/sii-cli/src/*	docs/diagramas/fuentes/componentes.puml, docs/informes/informe-tecnico/, docs/informes/guia-integracion/, README.md
+crates/sii-cli/Cargo.toml	docs/informes/informe-tecnico/, docs/md/release.md, README.md
+crates/sii-cli/*	docs/diagramas/fuentes/componentes.puml, docs/informes/informe-tecnico/, README.md
+
+# Crate sii-sim (simulador no oficial)
+crates/sii-sim/src/*	docs/diagramas/fuentes/componentes.puml, docs/diagramas/fuentes/contexto.puml, docs/informes/informe-tecnico/, docs/md/simulator-spec.md, docs/informes/informe-pruebas/, README.md
+crates/sii-sim/Cargo.toml	docs/informes/informe-tecnico/, docs/md/release.md, README.md
+crates/sii-sim/tests/*	docs/informes/informe-pruebas/, docs/md/simulator-spec.md
+
+# Fixtures de prueba (CAF/certificados autogenerados, XML oficiales)
+tests/fixtures/*	docs/informes/informe-pruebas/, docs/informes/informe-seguridad/, .ai-context/constraints.md
+crates/sii/tests/fixtures/*	docs/informes/informe-pruebas/, docs/md/dte-spec.md
+
+# Herramientas de orquestación copiadas
+tools/*	.ai-context/conventions.md

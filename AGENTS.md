@@ -116,6 +116,13 @@ Al terminar **o** al bloquearte, DEBES:
 
 Reportar un bloqueo con honestidad es correcto. Ocultar un fallo, inventar resultados o declarar "terminado" sin verificar es la falta más grave posible.
 
+## 9b. Documentación viva y tests honestos
+
+1. **Documentación viva:** toda tarea que cambie comportamiento, API pública, datos, configuración o publicación actualiza en la misma rama los docs que indica `docs/docs-map.tsv` y corre `docs/build-docs.sh` + `docs/check-drift.sh develop-AGENTS HEAD`.
+2. **Sin API HTTP propia:** la referencia de la librería es rustdoc + `.ai-context/public-api.md`, escrita desde el código.
+3. **Tests honestos:** se escriben desde el requisito, no desde la implementación; no se modifican ni borran tests existentes sin que la tarea lo exija (justificar en el Reporte); prohibido ignore/skip/only.
+4. **Informes:** los PDF/DOCX no se versionan (los publica `.github/workflows/docs.yml` en la release `docs-latest`); los diagramas SVG/PNG sí, verificados con `docs/build-docs.sh --check`.
+
 ## 10. Comandos
 
 | Para | Comando |
