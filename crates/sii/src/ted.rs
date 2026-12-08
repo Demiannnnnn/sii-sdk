@@ -411,6 +411,9 @@ impl Ted {
         raw_xml.extend_from_slice(frmt.as_bytes());
         raw_xml.extend_from_slice(b"</FRMT></TED>");
 
+        #[cfg(feature = "tracing")]
+        tracing::debug!(tipo_dte = dd.td.code(), folio = dd.f, "generated TED stamp");
+
         Ok(Self {
             dd,
             raw_dd,

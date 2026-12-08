@@ -710,6 +710,13 @@ fn build_id_reference_signature(
         "<KeyInfo><KeyValue><RSAKeyValue><Modulus>{m_b64}</Modulus><Exponent>{e_b64}</Exponent></RSAKeyValue></KeyValue><X509Data><X509Certificate>{cert_b64}</X509Certificate></X509Data></KeyInfo>"
     );
 
+    #[cfg(feature = "tracing")]
+    tracing::debug!(
+        target_id,
+        algorithm = ?options.signature_algorithm,
+        "signed XML element"
+    );
+
     Ok(format!(
         "<Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\">{signed_info_xml}<SignatureValue>{sig_b64}</SignatureValue>{key_info_xml}</Signature>"
     ))
@@ -784,6 +791,12 @@ pub fn sign_enveloped(
 
     let signature_xml = format!(
         "<Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\">{signed_info_xml}<SignatureValue>{sig_b64}</SignatureValue>{key_info_xml}</Signature>"
+    );
+
+    #[cfg(feature = "tracing")]
+    tracing::debug!(
+        algorithm = ?options.signature_algorithm,
+        "signed enveloped XML document"
     );
 
     insert_signature_into_xml(xml, &signature_xml)
@@ -911,12 +924,15 @@ pub fn verify(xml: &[u8]) -> Result<bool> {
         Some("http://www.w3.org/2000/09/xmldsig#"),
     )?;
 
-    Ok(verify_signed_info_crypto(
+    let valid = verify_signed_info_crypto(
         &canonical_signed_info,
         &sig_info.signature_bytes,
         &sig_info.public_key,
         sig_info.signature_algorithm,
-    ))
+    );
+    #[cfg(feature = "tracing")]
+    tracing::debug!(valid, "verified XMLDSig signature");
+    Ok(valid)
 }
 
 /// Verifies the enveloped signature whose `Reference` targets the element `reference_id`.
@@ -958,12 +974,19 @@ pub fn verify_by_reference(xml: &[u8], reference_id: &str) -> Result<bool> {
         Some("http://www.w3.org/2000/09/xmldsig#"),
     )?;
 
-    Ok(verify_signed_info_crypto(
+    let valid = verify_signed_info_crypto(
         &canonical_signed_info,
         &sig_info.signature_bytes,
         &sig_info.public_key,
         sig_info.signature_algorithm,
-    ))
+    );
+    #[cfg(feature = "tracing")]
+    tracing::debug!(
+        reference_id,
+        valid,
+        "verified XMLDSig signature by reference"
+    );
+    Ok(valid)
 }
 
 /// Returns the `<Signature>...</Signature>` block whose `SignedInfo` references `#reference_id`.

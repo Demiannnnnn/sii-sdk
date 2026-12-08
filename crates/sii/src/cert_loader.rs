@@ -56,6 +56,8 @@ impl SiiIdentity {
     pub fn from_pem(cert_pem: &str, key_pem: &str, ambiente: Ambiente) -> Result<Self> {
         let certificate = X509Certificate::from_pem(cert_pem)?;
         let private_key = parse_private_key_pem(key_pem)?;
+        #[cfg(feature = "tracing")]
+        tracing::debug!(source = "pem", ?ambiente, "loaded SII signing identity");
         Ok(Self::new(certificate, private_key, ambiente))
     }
 
@@ -73,6 +75,8 @@ impl SiiIdentity {
         let (cert_der, key_der) = pkcs12::extract_cert_and_key(pfx, password)?;
         let certificate = X509Certificate::from_der(&cert_der)?;
         let private_key = parse_private_key_der(&key_der)?;
+        #[cfg(feature = "tracing")]
+        tracing::debug!(source = "pkcs12", ?ambiente, "loaded SII signing identity");
         Ok(Self::new(certificate, private_key, ambiente))
     }
 
