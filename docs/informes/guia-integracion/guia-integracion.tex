@@ -1,0 +1,309 @@
+% guia-integracion.tex — Guía de integración de sii-sdk (TASK-HDOC-04).
+% Compilar con docs/build-docs.sh (tectonic -> PDF, pandoc -> DOCX).
+% El ejemplo completo (§5) se compiló contra crates/sii (features http + pkcs12) el 2026-12-07.
+\documentclass{../../plantilla/raysac-informe}
+
+\producto{sii-sdk}
+\titulo{Guía de integración}
+\titulocorto{Guía de integración}
+\version{0.1.0}
+\fecha{2026-12-07}
+\clasificacion{Público}
+\autor{raysac}
+
+\begin{document}
+
+\portada
+
+\begin{controlversiones}
+  \cvfila{1.0}{2026-12-07}{raysac}{Versión inicial (TASK-HDOC-04): instalación, features, flujo completo de emisión verificado contra el código, simulador, CLI, errores, versionado y publicación.}
+\end{controlversiones}
+\clearpage
+
+\preliminares
+
+\setlength{\emergencystretch}{3em}
+
+% =====================================================================
+\section{A quién va dirigida}
+
+A equipos que construyen un ERP, un punto de venta o cualquier sistema que emite Documentos Tributarios
+Electrónicos (DTE) al Servicio de Impuestos Internos (SII) de Chile y quieren hacerlo desde Rust. El SDK es
+\textbf{no oficial}: no está respaldado por el SII.
+
+El workspace (versión \texttt{0.1.0}, Rust \texttt{edition 2024}, \texttt{rust-version 1.85}, licencia
+\texttt{MIT OR Apache-2.0}) tiene tres crates:
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{11.4cm}@{}}
+\toprule
+\textbf{Crate} & \textbf{Uso} \\
+\midrule
+\endhead
+\texttt{sii} & Librería: modelo de DTE, CAF, timbre (TED), firma XMLDSig, sobres \texttt{EnvioDTE}/\texttt{EnvioBOLETA}, libros IECV y cliente de los servicios web del SII. \\
+\texttt{sii-sim} & Simulador del SII para pruebas (en memoria o HTTP en \texttt{127.0.0.1}). \\
+\texttt{sii-cli} & Binario \texttt{sii} para emitir, firmar, enviar y consultar desde la terminal. \\
+\bottomrule
+\end{longtable}
+
+% =====================================================================
+\section{Instalación}
+
+\subsection{Requisitos}
+\begin{itemize}
+  \item Rust estable $\geq$ 1.85.
+  \item Para operar con el SII: certificado digital tributario en PKCS\#12 (\texttt{.p12}/\texttt{.pfx}) y un CAF
+        (\texttt{.xml}) descargado desde Mi SII para los folios autorizados.
+  \item Para desarrollo y pruebas no se necesitan certificado ni folios reales: el simulador y los fixtures del
+        repositorio bastan.
+\end{itemize}
+
+\subsection{Dependencia}
+La publicación en crates.io la hace el dueño del repositorio (\texttt{docs/md/release.md}). Mientras tanto se usa
+desde git:
+
+\begin{lstlisting}[language={},numbers=none,caption={Cargo.toml de la aplicación.}]
+[dependencies]
+sii = { git = "https://github.com/Demiannnnnn/sii-sdk", branch = "develop-AGENTS",
+        features = ["http", "pkcs12"] }
+time = "0.3"
+
+[dev-dependencies]
+sii-sim = { git = "https://github.com/Demiannnnnn/sii-sdk", branch = "develop-AGENTS" }
+\end{lstlisting}
+
+\subsection{Features}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.2cm}>{\raggedright\arraybackslash}p{11.8cm}@{}}
+\toprule
+\textbf{Feature} & \textbf{Qué agrega} \\
+\midrule
+\endhead
+(ninguna) & Núcleo \emph{sans-IO}: sin red, disco ni reloj (ADR-01). Por defecto no hay features activas. \\
+\texttt{http} & \texttt{HttpTransport} (cliente \texttt{ureq} con TLS y \emph{timeout} de 30 s). \\
+\texttt{pkcs12} & \texttt{SiiIdentity}: carga del certificado desde PKCS\#12 o PEM. \\
+\texttt{serde} & \texttt{Serialize}/\texttt{Deserialize} en los tipos del modelo. \\
+\texttt{tracing} & Reservada; hoy no agrega instrumentación (ver informe de seguridad). \\
+\bottomrule
+\end{longtable}
+
+% =====================================================================
+\section{Conceptos}
+
+\begin{itemize}
+  \item \textbf{Inyección de criptografía (ADR-02):} la firma usa los rasgos \texttt{Signer} y
+        \texttt{Certificate}. \texttt{SiiIdentity} los implementa; un HSM o un servicio de firma también puede.
+  \item \textbf{Reloj inyectado:} \texttt{timbrar} y la firma de sobres reciben un \texttt{Clock}
+        (\texttt{time::OffsetDateTime} lo implementa; en pruebas, \texttt{ManualClock}).
+  \item \textbf{Ambiente explícito (SEC-04, ADR-07):} \texttt{Ambiente::Certificacion} (maullin) o
+        \texttt{Ambiente::Produccion} (palena). No hay valor por defecto.
+  \item \textbf{Rechazos como valores (ADR-04):} un rechazo del SII no es un error de Rust. La subida devuelve
+        \texttt{ResultadoUpload::Recibido} o \texttt{::Rechazado}; el estado, \texttt{EstadoEnvio::Aceptado},
+        \texttt{::Rechazado} o \texttt{::EnProceso}.
+  \item \textbf{Montos enteros:} \texttt{Monto} en pesos, sin punto flotante; el IVA lo calcula el SDK.
+\end{itemize}
+
+% =====================================================================
+\section{Flujo de emisión}
+
+\begin{enumerate}
+  \item Construir el DTE con un \emph{builder} (factura afecta 33, exenta 34, boleta 39/41, guía 52, notas 56/61).
+  \item Timbrar con el CAF: agrega el nodo \texttt{TED} (datos del código PDF417).
+  \item Firmar el documento (XMLDSig, \texttt{sign\_dte}).
+  \item Agregarlo a un sobre \texttt{EnvioDte} y firmar el sobre.
+  \item Obtener el token (semilla firmada), subir el sobre y guardar el \emph{track ID}.
+  \item Consultar el estado hasta que deje de estar en proceso.
+\end{enumerate}
+
+% =====================================================================
+\section{Ejemplo completo}
+
+Este programa se compiló contra \texttt{crates/sii} con las features \texttt{http} y \texttt{pkcs12}.
+
+\begin{lstlisting}[language=Rust,caption={Emitir una factura afecta y consultar su estado.}]
+use sii::cert_loader::SiiIdentity;
+use sii::codes::{Ambiente, TipoDte};
+use sii::dte::{Detalle, Dte, Emisor, Receptor};
+use sii::signature::{SignatureOptions, sign_dte};
+use sii::transport::HttpTransport;
+use sii::types::{Monto, Rut};
+use sii::{Caf, EnvioDte, EstadoEnvio, ResultadoUpload, SiiClient};
+
+fn emitir() -> Result<(), Box<dyn std::error::Error>> {
+    // 1. Identidad: certificado PKCS#12; la clave viene del entorno
+    let pfx = std::fs::read("certificado.pfx")?;
+    let password = std::env::var("SII_CERT_PASSWORD")?;
+    let identidad = SiiIdentity::from_pkcs12(&pfx, &password, Ambiente::Certificacion)?;
+
+    // 2. Documento: factura afecta (tipo 33); el IVA lo calcula el SDK
+    let dte = Dte::factura_afecta()
+        .folio(101)
+        .fch_emis_str("2026-12-07")?
+        .emisor(Emisor::new(
+            Rut::parse("76.086.428-5")?,
+            "EMPRESA DE PRUEBA SPA",
+            "SERVICIOS INFORMATICOS",
+            620_100,
+            "CALLE FALSA 123",
+            "SANTIAGO",
+        ))
+        .receptor(Receptor::new(
+            Rut::parse("77.777.777-7")?,
+            "CLIENTE DE PRUEBAS SA",
+            "SERVICIOS",
+            "AVENIDA CENTRAL 456",
+            "PROVIDENCIA",
+        ))
+        .item(
+            Detalle::new(1, "Licencia Software", Monto::from_pesos(50_000))
+                .qty(1)
+                .prc(Monto::from_pesos(50_000)),
+        )
+        .build()?;
+
+    // 3. Timbre (TED) con el CAF y firma XMLDSig del documento
+    let caf = Caf::parse(&std::fs::read("caf.xml")?)?;
+    let reloj = time::OffsetDateTime::now_utc();
+    let timbrado = dte.timbrar(&caf, 101, &reloj)?;
+    let dte_firmado = sign_dte(&timbrado.to_xml()?, &identidad, &identidad)?;
+
+    // 4. Sobre EnvioDTE firmado
+    let fecha_resolucion = time::Date::from_calendar_date(2024, time::Month::January, 1)?;
+    let mut envio = EnvioDte::nuevo(
+        Rut::parse("76.086.428-5")?, // emisor
+        Rut::parse("11.111.111-1")?, // quien envia (titular del certificado)
+        fecha_resolucion,
+        0, // numero de resolucion (0 en certificacion)
+    );
+    envio.agregar(TipoDte::FacturaAfecta, &dte_firmado)?;
+    let xml_envio = envio.firmar(&reloj, &identidad, &identidad, SignatureOptions::default())?;
+    envio.set_signed_xml(xml_envio);
+
+    // 5. Token, envio y estado
+    let cliente = SiiClient::new(Ambiente::Certificacion, HttpTransport::new());
+    let token = cliente.obtener_token(&identidad, &identidad)?;
+    let track_id = match cliente.enviar(&envio, &token)? {
+        ResultadoUpload::Recibido(track_id) => track_id,
+        ResultadoUpload::Rechazado(rechazo) => {
+            eprintln!("subida rechazada: {} {}", rechazo.status, rechazo.glosa);
+            return Ok(());
+        }
+    };
+    let estado = cliente.estado(&track_id, &token)?;
+    match &estado {
+        EstadoEnvio::Aceptado { .. } => println!("aceptado: {}", estado.glosa()),
+        EstadoEnvio::Rechazado { .. } => println!("rechazado: {}", estado.glosa()),
+        _ => println!("en proceso ({})", estado.codigo()),
+    }
+    Ok(())
+}
+\end{lstlisting}
+
+Notas:
+\begin{itemize}
+  \item \texttt{enviar} con un sobre sin firmar devuelve \texttt{Err(Error::EnvioSinFirma)} y no sube nada
+        (FIX-10).
+  \item El estado \texttt{EnProceso} es normal justo después de subir: consultar de nuevo más tarde con el mismo
+        \emph{track ID}.
+  \item Las boletas usan \texttt{EnvioBoleta} y \texttt{SiiClient::enviar\_boleta}; los libros,
+        \texttt{LibroCompraVenta} (\texttt{agregar\_dte}, \texttt{to\_xml}, \texttt{firmar}).
+\end{itemize}
+
+% =====================================================================
+\section{Pruebas con el simulador}
+
+\subsection{En memoria}
+\texttt{SiiSimulator} implementa el transporte: se pasa por referencia a \texttt{SiiClient::new}. Los escenarios
+son \texttt{aceptado}, \texttt{rechazado}, \texttt{en\_proceso}, \texttt{token\_invalido},
+\texttt{upload\_rechazado} y \texttt{semilla\_error}.
+
+\begin{lstlisting}[language=Rust,caption={Cliente contra el simulador en memoria.}]
+use sii_sim::{Scenario, SiiSimulator};
+
+let sim = SiiSimulator::new().with_scenario(Scenario::Rechazado);
+let cliente = SiiClient::new(Ambiente::Certificacion, &sim);
+// ... mismo flujo; despues: sim.uploads() devuelve lo que se subio
+\end{lstlisting}
+
+\subsection{Por HTTP}
+\begin{lstlisting}[language={},numbers=none,caption={Simulador como proceso aparte.}]
+cargo run -p sii-sim -- --listen 127.0.0.1:8080 --scenario rechazado
+\end{lstlisting}
+Desde código: \texttt{HttpServer::bind("127.0.0.1:0")}, \texttt{spawn}, y
+\texttt{SimTransport::http(handle.url(""))} como transporte del cliente. El simulador rechaza direcciones que no
+sean de \emph{loopback} (\texttt{SimError::NonLoopbackAddress}).
+
+% =====================================================================
+\section{CLI}
+
+El binario \texttt{sii} (crate \texttt{sii-cli}) cubre el mismo flujo; \texttt{--help} en cada subcomando muestra
+las opciones.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{10.4cm}@{}}
+\toprule
+\textbf{Comando} & \textbf{Qué hace} \\
+\midrule
+\endhead
+\texttt{sii dte build} & Construye un DTE desde argumentos y lo guarda (\texttt{-o}). \\
+\texttt{sii dte timbrar} & Timbra un DTE con un CAF (\texttt{--caf}). \\
+\texttt{sii dte firmar} & Firma con el certificado (\texttt{--cert}; clave en \texttt{SII\_CERT\_PASSWORD}). \\
+\texttt{sii envio enviar} & Sube un sobre (al SII o al simulador con \texttt{--sim}); \texttt{--json} para salida legible por máquina. \\
+\texttt{sii envio estado} & Consulta el estado de un \emph{track ID}. \\
+\texttt{sii libro build} & Genera y firma un libro de compras o ventas (IECV). \\
+\bottomrule
+\end{longtable}
+\texttt{--ambiente} acepta \texttt{certificacion} (alias \texttt{cert}, \texttt{maullin}) o \texttt{produccion}
+(\texttt{prod}, \texttt{palena}).
+
+% =====================================================================
+\section{Errores}
+
+Todas las funciones devuelven \texttt{sii::Result<T>} con \texttt{sii::Error} (\texttt{crates/sii/src/error.rs}):
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.0cm}>{\raggedright\arraybackslash}p{10.0cm}@{}}
+\toprule
+\textbf{Variante} & \textbf{Cuándo ocurre y qué hacer} \\
+\midrule
+\endhead
+\texttt{InvalidRut} & RUT con formato o dígito verificador inválido. Corregir el dato. \\
+\texttt{InvalidMonto} & Monto fuera de rango o desborde aritmético. \\
+\texttt{InvalidTipoDte}, \texttt{InvalidAmbiente} & Código de documento o ambiente desconocido. \\
+\texttt{FolioOutOfRange} & El folio no está en el rango del CAF. Usar otro CAF. \\
+\texttt{CafSignature}, \texttt{InvalidCaf} & CAF alterado o mal formado. Descargarlo de nuevo. \\
+\texttt{DteValidation} & El documento no cumple las reglas del modelo (campos, totales). \\
+\texttt{Xml}, \texttt{InvalidDate} & XML o fecha no interpretables. \\
+\texttt{Crypto}, \texttt{Signature} & Llave, certificado o firma inválidos. \\
+\texttt{Auth} & Semilla o token rechazados por el SII; pedir un token nuevo. \\
+\texttt{EnvioSinFirma} & Se intentó subir un sobre sin firmar; no se envió nada. \\
+\texttt{Transport} & Falla de red o HTTP; reintentar la operación (la subida no es idempotente: consultar antes si el sobre llegó). \\
+\bottomrule
+\end{longtable}
+
+% =====================================================================
+\section{Versionado y publicación}
+
+\begin{itemize}
+  \item SemVer. Versión actual \texttt{0.1.0}, sin publicar todavía; antes de \texttt{1.0} una versión menor puede
+        romper la API.
+  \item Publica solo el dueño, desde \texttt{main}, siguiendo \texttt{docs/md/release.md}
+        (\texttt{cargo publish} en orden \texttt{sii}, \texttt{sii-sim}, \texttt{sii-cli}).
+  \item Los cambios se registran en las tareas (\texttt{tasks/}) y en las notas de cada versión.
+\end{itemize}
+
+% =====================================================================
+\section{Glosario}
+
+\begin{glosario}
+  \termino{CAF}{Código de Autorización de Folios: rango de folios autorizado por el SII, firmado por él.}
+  \termino{DTE}{Documento Tributario Electrónico.}
+  \termino{IECV}{Información Electrónica de Compras y Ventas (libros).}
+  \termino{TED}{Timbre Electrónico del DTE.}
+  \termino{Track ID}{Identificador que el SII asigna a un sobre recibido.}
+\end{glosario}
+
+\section{Referencias}
+\begin{itemize}
+  \item \texttt{README.md}, \texttt{docs/md/dte-spec.md}, \texttt{docs/md/simulator-spec.md},
+        \texttt{docs/md/release.md}.
+  \item Informe técnico, informe de seguridad e informe legal de este repositorio.
+\end{itemize}
+
+\end{document}

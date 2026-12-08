@@ -235,7 +235,7 @@ fn emitir_factura(caf_xml: &[u8], cert_signer: &dyn Signer) -> Result<Vec<u8>, B
 use sii::client::{EstadoEnvio, ResultadoUpload, SiiClient};
 use sii::codes::Ambiente;
 use sii::transport::HttpTransport;
-use sii::signature::Signer;
+use sii::signature::{Certificate, Signer};
 use sii::types::Rut;
 
 fn enviar_al_sii(
@@ -243,12 +243,13 @@ fn enviar_al_sii(
     rut_envia: Rut,
     rut_emisor: Rut,
     signer: &dyn Signer,
+    cert: &dyn Certificate,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let transport = HttpTransport::new();
     let client = SiiClient::new(Ambiente::Certificacion, transport);
 
     // 1. Obtener Token de autenticación (solicita semilla y la firma)
-    let token = client.obtener_token(signer)?;
+    let token = client.obtener_token(signer, cert)?;
 
     // 2. Subir sobre de envío firmado (sin firma: Err(Error::EnvioSinFirma), no se sube nada)
     let track_id = match client.enviar_raw(rut_envia, rut_emisor, envio_xml_firmado, &token)? {
