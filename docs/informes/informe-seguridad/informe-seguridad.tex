@@ -7,7 +7,7 @@
 \titulo{Informe de seguridad}
 \titulocorto{Informe de seguridad}
 \version{0.1.0}
-\fecha{2026-12-07}
+\fecha{2026-12-08}
 \clasificacion{Público}
 \autor{raysac}
 
@@ -18,6 +18,7 @@
 \begin{controlversiones}
   \cvfila{1.0}{2026-12-07}{raysac}{Versión inicial (TASK-HDOC-03): activos, superficies, modelo STRIDE, controles con referencia a constraints.md y al código, gestión de secretos, respuesta a incidentes y brechas.}
   \cvfila{1.1}{2026-12-07}{raysac}{Corrección de cifras de pruebas con una ejecución real (HDOC-04).}
+  \cvfila{1.2}{2026-12-08}{raysac}{Cierre de brechas de seguridad (TASK-SEC-01): workflow \texttt{security.yml} (\texttt{cargo deny} + \texttt{gitleaks}), política \texttt{deny.toml} con análisis confirmado de RUSTSEC-2023-0071, \texttt{SECURITY.md} e implementación de la feature \texttt{tracing} con lista blanca y pruebas de redacción.}
 \end{controlversiones}
 \clearpage
 
@@ -39,8 +40,12 @@ desde archivo y variable de entorno. Las pruebas no tocan la red real ni usan se
 autogeneran llaves RSA de prueba y usan el simulador \texttt{sii-sim}, que se niega a escuchar fuera de
 \texttt{127.0.0.1}.
 
-Brechas principales (Sección~\ref{sec:brechas}): sin auditoría de dependencias en CI, el crate \texttt{rsa}
-\texttt{0.9.10} con un aviso de canal lateral por confirmar, y la feature \texttt{tracing} declarada sin implementar.
+Estado de brechas (Sección~\ref{sec:brechas}): en \texttt{TASK-SEC-01} se incorporó auditoría automatizada de
+dependencias, licencias y secretos en CI (\texttt{.github/workflows/security.yml}, \texttt{deny.toml},
+\texttt{.gitleaksignore}), se publicó \texttt{SECURITY.md}, se confirmó el análisis de \texttt{RUSTSEC-2023-0071}
+para \texttt{rsa} \texttt{0.9.10} (solo firma local y verificación, sin oráculo de descifrado) y se implementó la
+feature opcional \texttt{tracing} con lista blanca de campos y pruebas de redacción. Quedan abiertos el riesgo
+aceptado de SHA-1 impuesto por el SII y la certificación real (\texttt{CERT-99}).
 
 % =====================================================================
 \section{Alcance}
@@ -112,8 +117,8 @@ Suplantación & Un servidor falso se hace pasar por el SII & TLS en \texttt{Http
 Manipulación & Se altera un DTE firmado (folio, monto) & \texttt{SIG-01}/\texttt{SIG-02}: verificación XMLDSig real; \texttt{test\_tamper\_payload\_detection} en \texttt{tests/signature.rs} \\
 Manipulación & Se modifica el timbre (\texttt{DD}) & \texttt{TED-01}: \texttt{DD} canónico comparado byte a byte y firmado con RSA-SHA1 (\texttt{tests/ted.rs}) \\
 Repudio & El emisor niega haber enviado un documento & El SII devuelve un \emph{track id} por envío (\texttt{envio.rs}, \texttt{client.rs}); el integrador debe conservarlo junto al XML firmado \\
-Divulgación & Llaves o token aparecen en registros o errores & \texttt{SEC-02}: \texttt{Debug} redactado en \texttt{Caf}, \texttt{SiiIdentity} y \texttt{Token} (pruebas en \texttt{caf.rs} y \texttt{tests/cert\_loader.rs}) \\
-Divulgación & Secretos reales en el repositorio público & \texttt{SEC-01}: \texttt{.gitignore} excluye \texttt{*.pfx}, \texttt{*.p12}, \texttt{*.pem}, \texttt{*.key}, \texttt{caf.xml}, \texttt{caf-*.xml} y \texttt{.env*}; pruebas con llaves autogeneradas (ADR-05) \\
+Divulgación & Llaves o token aparecen en registros o errores & \texttt{SEC-02}: \texttt{Debug} redactado en \texttt{Caf}, \texttt{SiiIdentity} y \texttt{Token} (\texttt{caf.rs}, \texttt{tests/cert\_loader.rs}); feature \texttt{tracing} con lista blanca verificada en \texttt{tests/tracing\_redaction.rs} \\
+Divulgación & Secretos reales en el repositorio público & \texttt{SEC-01}: \texttt{.gitignore} excluye \texttt{*.pfx}, \texttt{*.p12}, \texttt{*.pem}, \texttt{*.key}, \texttt{caf.xml}, \texttt{caf-*.xml} y \texttt{.env*}; pruebas con llaves autogeneradas (ADR-05); escaneo \texttt{gitleaks} en CI (\texttt{security.yml}) \\
 Divulgación & Contraseña del certificado en el historial de la terminal & \texttt{SEC-03}: la CLI la lee de \texttt{SII\_CERT\_PASSWORD} (\texttt{commands/cert.rs}) \\
 Denegación de servicio & El SII no responde y bloquea al integrador & Tiempo máximo de 30 s por petición en \texttt{HttpTransport} \\
 Elevación de privilegios & Uso accidental de producción en pruebas & \texttt{SEC-04}: \texttt{Ambiente} sin valor por defecto (ADR-07); \texttt{QA-01}: pruebas solo contra \texttt{sii-sim} o \texttt{MemoryTransport} \\
@@ -130,6 +135,11 @@ Elevación de privilegios & El simulador expuesto en la red acepta envíos & \te
         \emph{lints} del workspace (\texttt{Cargo.toml}): sin código inseguro ni caídas por datos inesperados.
   \item CI (\texttt{.github/workflows/ci.yml}): \texttt{cargo fmt --check}, \texttt{clippy} con
         \texttt{-D warnings} (también del núcleo sin features), pruebas del workspace y \texttt{cargo doc}.
+  \item Auditoría de cadena de suministro en CI (\texttt{.github/workflows/security.yml}): ejecuta en cada cambio de
+        \texttt{Cargo.lock}/\texttt{Cargo.toml}/\texttt{deny.toml}, en \emph{pull requests} que toquen dependencias y
+        semanalmente (lunes 06:00 UTC) \texttt{cargo deny --all-features --locked check advisories licenses bans sources}
+        con \texttt{deny.toml} (licencias permisivas compatibles con \texttt{MIT OR Apache-2.0}, fuentes restringidas a
+        \texttt{crates.io}, \emph{yanked} denegados y fallo automático ante avisos RustSec nuevos sin excepción).
   \item Hora inyectada en el núcleo (\texttt{QA-03}), lo que hace reproducibles TED y firmas en pruebas.
 \end{itemize}
 
@@ -137,6 +147,15 @@ Elevación de privilegios & El simulador expuesto en la red acepta envíos & \te
 \begin{itemize}
   \item Firma RSA con SHA-1 para el TED (\texttt{FRMT}) y para el CAF (\texttt{FRMA}), y XMLDSig para documentos
         y envíos. Crates \texttt{rsa} \texttt{0.9.10} y \texttt{sha1} \texttt{0.10}.
+  \item \textbf{Análisis de RUSTSEC-2023-0071 (ataque Marvin en \texttt{rsa} 0.9.x):} la vulnerabilidad es un canal
+        lateral de tiempo sobre el descifrado y la validación de relleno PKCS\#1 v1.5 cuando un atacante puede
+        consultar un oráculo remoto de descifrado. Una revisión del código fuente confirma que \texttt{sii-sdk} nunca
+        invoca descifrado RSA (\texttt{RsaPrivateKey::decrypt}): solo ejecuta firma local PKCS\#1 v1.5
+        (\texttt{SigningKey} en \texttt{caf.rs} y \texttt{cert\_loader.rs}) en el entorno del emisor y verificación con
+        llave pública (\texttt{VerifyingKey} en \texttt{caf.rs}, \texttt{ted.rs} y \texttt{signature.rs}). Al no
+        existir oráculo remoto de descifrado ni versión corregida disponible en \texttt{rsa} 0.9.x, se documentó una
+        excepción acotada y justificada en \texttt{deny.toml} con seguimiento para migrar cuando exista versión
+        corregida.
   \item SHA-1 es débil frente a colisiones, pero el algoritmo lo fija el SII en su especificación: el SDK no
         puede cambiarlo sin romper la interoperabilidad. Se registra como riesgo aceptado del dominio.
   \item El SDK no cifra datos en reposo porque no persiste nada; la custodia de llaves en disco es del
@@ -148,22 +167,31 @@ Elevación de privilegios & El simulador expuesto en la red acepta envíos & \te
   \item Nunca versionados (\texttt{SEC-01}); el repositorio es público.
   \item Nunca en registros, errores, \texttt{Display} ni \texttt{Debug} (\texttt{SEC-02}).
   \item En la CLI, desde archivo y variable de entorno (\texttt{SEC-03}).
-  \item El mantenedor usa un \emph{hook} local de \texttt{pre-commit} con \texttt{gitleaks}; no es parte del
-        repositorio ni del CI (ver brechas).
+  \item Escaneo automatizado con \texttt{gitleaks} sobre el historial completo en
+        \texttt{.github/workflows/security.yml} (además del \emph{hook} local de \texttt{pre-commit}). El archivo
+        \texttt{.gitleaksignore} excluye exclusivamente el \emph{fingerprint} del fixture CAF sintético de prueba
+        \texttt{crates/sii/tests/fixtures/caf-33.xml} (commit \texttt{ef0fb40f}, ADR-05); cualquier clave privada
+        nueva hace fallar el CI.
 \end{itemize}
 
 \subsection{Pruebas sin red ni secretos reales}
-151 pruebas (\texttt{\#[test]}) y 14 ejemplos de documentación en tres crates, sin red real: \texttt{MemoryTransport} y el simulador
+153 pruebas (\texttt{\#[test]}) y 14 ejemplos de documentación en tres crates, sin red real: \texttt{MemoryTransport} y el simulador
 \texttt{sii-sim} reemplazan al SII (\texttt{QA-01}). Las llaves se generan en cada prueba.
 
 % =====================================================================
 \section{Auditoría y trazabilidad}
 
-El SDK no lleva registro propio. Lo que permite auditar un envío lo produce el SII (\emph{track id} y estados),
+El SDK no persiste registros propios. Lo que permite auditar un envío lo produce el SII (\emph{track id} y estados),
 y el SDK lo entrega como valores de dominio (\texttt{API-02}). El integrador debe guardar: XML firmado de cada
 documento, \emph{track id}, respuestas de estado y quién ordenó la emisión.
 
-La feature \texttt{tracing} (\texttt{crates/sii/Cargo.toml}) está declarada pero vacía: no emite eventos.
+La feature opcional \texttt{tracing} (\texttt{crates/sii/Cargo.toml}, \texttt{dep:tracing}, fuera de \texttt{default}
+para mantener \texttt{API-01}) emite eventos de alto nivel con lista blanca estricta (\texttt{tipo\_dte},
+\texttt{folio}, rango de CAF, algoritmo, \texttt{ambiente}, \texttt{rut\_emisor}, \texttt{track\_id},
+\texttt{resultado}, \texttt{estado}) en \texttt{caf.rs}, \texttt{ted.rs}, \texttt{signature.rs},
+\texttt{cert\_loader.rs} y \texttt{client.rs}. La suite \texttt{crates/sii/tests/tracing\_redaction.rs} verifica
+automáticamente que nunca se emitan llaves privadas, tokens de sesión, semillas, XML firmado ni razón social o
+domicilio del receptor (\texttt{SEC-02}).
 
 % =====================================================================
 \section{Respuesta a incidentes}
@@ -179,26 +207,28 @@ Procedimiento para el integrador y el dueño del proyecto:
         versión de parche y aviso a los usuarios del crate.
   \item Si el integrador está sujeto a la Ley 21.663 o a la Ley 21.719, aplicar sus plazos de notificación.
 \end{enumerate}
-Aún no existe un archivo \texttt{SECURITY.md} con el canal de reporte (ver brechas).
+El canal privado de reporte (GitHub Security Advisories), las versiones soportadas y los plazos de respuesta
+(acuse $\leq$ 72 h, evaluación $\leq$ 7 días, parche $\leq$ 14 días para severidad crítica/alta y $\leq$ 30 días para
+media/baja) están publicados en \texttt{SECURITY.md} y enlazados desde \texttt{README.md}.
 
 % =====================================================================
 \section{Brechas}\label{sec:brechas}
 
-\begin{longtable}{@{}>{\raggedright\arraybackslash}p{5.6cm}>{\raggedright\arraybackslash}p{1.6cm}>{\raggedright\arraybackslash}p{6.8cm}@{}}
-\caption{Brechas de seguridad y acción propuesta.}\label{tab:brechas}\\
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}p{2.0cm}>{\raggedright\arraybackslash}p{6.8cm}@{}}
+\caption{Brechas de seguridad y estado actual.}\label{tab:brechas}\\
 \toprule
-\textbf{Brecha} & \textbf{Riesgo} & \textbf{Acción propuesta} \\
+\textbf{Brecha} & \textbf{Estado / Riesgo} & \textbf{Mitigación o acción} \\
 \midrule
 \endfirsthead
 \toprule
-\textbf{Brecha} & \textbf{Riesgo} & \textbf{Acción propuesta} \\
+\textbf{Brecha} & \textbf{Estado / Riesgo} & \textbf{Mitigación o acción} \\
 \midrule
 \endhead
-Sin \texttt{cargo audit} ni \texttt{cargo deny} en CI & Medio & Agregar ambos al CI (vulnerabilidades y licencias) \\
-\texttt{rsa} \texttt{0.9.10}: aviso de canal lateral de tiempo (Marvin, RUSTSEC-2023-0071) por confirmar & Medio & Confirmar con \texttt{cargo audit}; evaluar el riesgo para firma local (sin oráculo remoto) y migrar cuando haya versión corregida \\
-Feature \texttt{tracing} declarada y vacía & Bajo & Implementarla con lista blanca de campos o quitarla \\
-Sin escaneo de secretos en CI (solo \emph{hook} local) & Medio & Agregar \texttt{gitleaks} al CI \\
-Sin \texttt{SECURITY.md} & Bajo & Publicar canal de reporte de vulnerabilidades \\
+Auditoría de dependencias y licencias en CI & Cerrada (SEC-01) & \texttt{.github/workflows/security.yml} corre \texttt{cargo deny check advisories licenses bans sources} con \texttt{deny.toml} en cambios de \texttt{Cargo.lock}/\texttt{Cargo.toml} y semanalmente \\
+\texttt{rsa} \texttt{0.9.10}: canal lateral Marvin (RUSTSEC-2023-0071) & Mitigada / Bajo & Confirmado: sin descifrado RSA ni oráculo remoto (solo firma local y verificación). Excepción documentada en \texttt{deny.toml}; migrar al existir versión corregida \\
+Feature \texttt{tracing} declarada y vacía & Cerrada (SEC-01) & Implementada detrás de \texttt{dep:tracing} con lista blanca de campos y verificada con \texttt{tests/tracing\_redaction.rs} (\texttt{SEC-02}) \\
+Escaneo de secretos en CI & Cerrada (SEC-01) & \texttt{gitleaks} sobre el historial completo en \texttt{security.yml}, con \texttt{.gitleaksignore} acotado al fixture sintético \texttt{caf-33.xml} \\
+Política \texttt{SECURITY.md} & Cerrada (SEC-01) & Publicada con versiones soportadas, GitHub Security Advisories y plazos; enlazada desde \texttt{README.md} \\
 SHA-1 impuesto por el SII & Aceptado & Seguir la especificación; revisar si el SII la actualiza \\
 Sin certificación real (\texttt{CERT-99}) & Alto en producción & Completar la certificación antes de emitir en \emph{palena} \\
 \bottomrule

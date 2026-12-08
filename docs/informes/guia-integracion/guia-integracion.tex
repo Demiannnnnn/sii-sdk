@@ -81,7 +81,7 @@ sii-sim = { git = "https://github.com/Demiannnnnn/sii-sdk", branch = "develop-AG
 \texttt{http} & \texttt{HttpTransport} (cliente \texttt{ureq} con TLS y \emph{timeout} de 30 s). \\
 \texttt{pkcs12} & \texttt{SiiIdentity}: carga del certificado desde PKCS\#12 o PEM. \\
 \texttt{serde} & \texttt{Serialize}/\texttt{Deserialize} en los tipos del modelo. \\
-\texttt{tracing} & Reservada; hoy no agrega instrumentación (ver informe de seguridad). \\
+\texttt{tracing} & Emite eventos de trazabilidad de alto nivel (\texttt{tipo\_dte}, \texttt{folio}, \texttt{track\_id}, \texttt{estado}, \texttt{ambiente}) con lista blanca estricta; nunca registra llaves, tokens ni XML firmado (\texttt{SEC-02}). \\
 \bottomrule
 \end{longtable}
 
