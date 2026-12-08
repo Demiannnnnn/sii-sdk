@@ -1,0 +1,303 @@
+% informe-legal.tex — Informe legal y matriz de cumplimiento de sii-sdk (TASK-HDOC-03).
+% Compilar con docs/build-docs.sh (tectonic -> PDF, pandoc -> DOCX).
+% Rutas, versiones y pruebas citadas se leyeron del repositorio (rama develop-AGENTS, 2026-12-07).
+\documentclass{../../plantilla/raysac-informe}
+
+\producto{sii-sdk}
+\titulo{Informe legal y matriz de cumplimiento}
+\titulocorto{Informe legal}
+\version{0.1.0}
+\fecha{2026-12-07}
+\clasificacion{Público}
+\autor{raysac}
+
+\begin{document}
+
+\portada
+
+\begin{controlversiones}
+  \cvfila{1.0}{2026-12-07}{raysac}{Versión inicial (TASK-HDOC-03): marco normativo chileno que toca el SDK, cómo lo cumple el código, evidencia, brechas y matriz de cumplimiento.}
+\end{controlversiones}
+
+\avisolegalestandar
+
+\clearpage
+\preliminares
+
+\setlength{\emergencystretch}{3em}
+
+% =====================================================================
+\section{Resumen ejecutivo}
+
+\textbf{sii-sdk} es una librería Rust (workspace de tres crates en la versión \texttt{0.1.0}, licencia
+\texttt{MIT OR Apache-2.0}) que arma, timbra, firma y envía Documentos Tributarios Electrónicos (DTE) al
+Servicio de Impuestos Internos (SII). No es un sistema de facturación: no guarda documentos, no lleva
+contabilidad ni decide qué se factura. Es una \emph{herramienta} que usa un sistema emisor (el
+\emph{integrador}), y es ese sistema, junto con el contribuyente, quien responde ante el SII.
+
+Por eso este informe separa dos preguntas en cada norma:
+\begin{enumerate}
+  \item \textbf{Qué exige la norma al contribuyente o al sistema emisor}, y
+  \item \textbf{qué parte de esa exigencia resuelve el SDK} (con el módulo y la prueba que lo demuestran) y qué
+        parte queda, por diseño, en manos del integrador.
+\end{enumerate}
+
+Conclusiones principales:
+\begin{itemize}
+  \item El formato, el timbre (TED), la firma XMLDSig y el protocolo de envío y consulta siguen la
+        documentación técnica pública del SII (\texttt{docs/md/dte-spec.md}) y están cubiertos por 152 pruebas
+        automatizadas (128 en \texttt{sii}, 19 en \texttt{sii-sim}, 5 en \texttt{sii-cli}).
+  \item El SDK \textbf{no está certificado} ante el SII: la certificación en el ambiente \emph{maullin} es la tarea
+        manual \texttt{CERT-99}, pendiente. Hasta entonces no debe usarse para emitir en producción.
+  \item No se ha copiado código de terceros con licencia incompatible (\texttt{LEG-01}); el aviso de proyecto no
+        oficial está en \texttt{README.md} y \texttt{NOTICE}.
+  \item Datos personales: el SDK procesa en memoria RUT, razón social y dirección del receptor solo para armar
+        el XML; no los almacena ni los registra. El responsable del tratamiento es el integrador.
+  \item Brechas declaradas en la Sección~\ref{sec:brechas}: certificación pendiente, acuse de recibo y cesión
+        (Ley 19.983) no implementados, auditoría de dependencias ausente en CI y la feature \texttt{tracing}
+        declarada pero vacía.
+\end{itemize}
+
+% =====================================================================
+\section{Delimitación del rol jurídico del SDK}
+
+\subsection{Quién emite}
+Las obligaciones tributarias de emitir, conservar y declarar recaen en el \textbf{contribuyente emisor}. El
+sistema que integra el SDK (por ejemplo \texttt{gestion-comercial} en el ecosistema raysac) actúa por cuenta de
+ese contribuyente. El SDK no tiene identidad propia ante el SII: toda llamada se hace con el certificado digital
+del usuario autorizado del emisor y con los folios (CAF) que el SII entregó a ese emisor.
+
+\subsection{Arquitectura \emph{sans-IO} como límite de responsabilidad}
+El núcleo (\texttt{crates/sii}, compilado con \texttt{--no-default-features}) no abre archivos, no lee el reloj y
+no hace red (\texttt{API-01}, \texttt{QA-03}, ADR-01). La red vive detrás del rasgo \texttt{Transport}
+(\texttt{crates/sii/src/transport.rs}) y la firma detrás de \texttt{Signer} (\texttt{SIG-03}, ADR-02). Esto
+deja claro qué hace el SDK (transformar datos en XML firmado y hablar el protocolo) y qué hace el integrador
+(custodia de llaves, persistencia, decisiones de negocio).
+
+\subsection{Proyecto no oficial}
+El SDK no está afiliado al SII ni respaldado por él. Se implementa desde documentación pública
+(\texttt{docs/md/dte-spec.md}). El aviso está en la primera línea de \texttt{README.md} y en \texttt{NOTICE}.
+
+% =====================================================================
+\section{Normativa tributaria}
+
+\subsection{Decreto Ley N° 825 de 1974 (Ley sobre Impuesto a las Ventas y Servicios)}
+
+\textbf{Obligaciones relevantes.} Tasa general del IVA de 19\,\% (art. 14; vigente desde el 2003-10-01 por la
+Ley 19.888); obligación de emitir boletas (art. 52) y facturas (art. 53); y, desde las modificaciones de las
+Leyes 20.727 (2014) y 21.210 (2020), que facturas, notas de crédito y débito, guías y boletas se emitan
+\textbf{como documentos electrónicos} (art. 54).
+
+\textbf{Cómo lo cumple el SDK.}
+\begin{itemize}
+  \item Modela los tipos 33 (factura afecta), 34 (factura exenta), 39 y 41 (boleta afecta y exenta), 52 (guía de
+        despacho), 56 (nota de débito) y 61 (nota de crédito) en \texttt{crates/sii/src/dte.rs} y
+        \texttt{codes.rs}.
+  \item Reglas de \texttt{DTE-02}: la factura afecta calcula el IVA al 19\,\% sobre el neto; las exentas no llevan IVA;
+        las notas 56 y 61 exigen al menos una \texttt{Referencia} al documento que corrigen.
+  \item Montos en pesos enteros, nunca \texttt{f64} (\texttt{DTE-03}, tipo \texttt{types::Monto}).
+\end{itemize}
+
+\textbf{Evidencia.} \texttt{crates/sii/tests/dte\_model.rs} (cálculo de totales e IVA, exigencia de referencias en
+56/61, XML por tipo contra los fixtures de \texttt{crates/sii/tests/fixtures/}).
+
+\textbf{Brechas y riesgos.} La tasa de IVA está fija en el código del dominio; un cambio legal de tasa exige
+una versión nueva del SDK. Los impuestos adicionales y específicos (por ejemplo, bebidas o combustibles) no
+están modelados: un integrador que los necesite no puede usar el SDK para esos documentos.
+
+\subsection{Resolución Exenta SII N° 45 de 2003 y documentación técnica del SII}
+
+\textbf{Obligaciones relevantes.} Normas y procedimientos de operación de los DTE: formato XML según los
+esquemas del SII, timbre electrónico (TED) con la llave del CAF, firma electrónica del documento y del envío,
+autenticación por semilla y token, envío del sobre \texttt{EnvioDTE}/\texttt{EnvioBOLETA} y consulta de estado.
+
+\textbf{Cómo lo cumple el SDK.}
+\begin{itemize}
+  \item \textbf{CAF} (\texttt{caf.rs}): lectura sin confiar en el emisor, verificación opcional de la firma
+        \texttt{FRMA} del SII sobre el bloque \texttt{DA} (\texttt{Caf::parse\_and\_verify}) y rechazo de folios
+        fuera de rango con \texttt{Error::FolioOutOfRange} (\texttt{CAF-01}).
+  \item \textbf{TED} (\texttt{ted.rs}): bloque \texttt{DD} con exactamente los campos que exige el SII y firma
+        \texttt{FRMT} RSA-SHA1 con la llave del CAF (\texttt{TED-01}); el SDK entrega los datos del PDF417, no la
+        imagen (\texttt{TED-02}, ADR-06).
+  \item \textbf{Firma} (\texttt{signature.rs}): XMLDSig \emph{enveloped} con canonicalización determinista y
+        verificación real (\texttt{SIG-01}, \texttt{SIG-02}).
+  \item \textbf{Envío y estados} (\texttt{envio.rs}, \texttt{auth.rs}, \texttt{client.rs}): semilla, token,
+        carga del sobre y consulta de estado; el rechazo del SII es un valor de dominio, no un error
+        (\texttt{API-02}, ADR-04).
+  \item \textbf{Ambientes} (\texttt{codes.rs}): \texttt{Ambiente::Certificacion} (\texttt{maullin.sii.cl}) y
+        \texttt{Ambiente::Produccion} (\texttt{palena.sii.cl}) sin valor por defecto: el integrador elige siempre
+        (ADR-07).
+\end{itemize}
+
+\textbf{Evidencia.} \texttt{tests/caf.rs}, \texttt{tests/ted.rs} (comparación byte a byte del \texttt{DD}),
+\texttt{tests/signature.rs} (\texttt{test\_tamper\_payload\_detection}: alterar folio o monto invalida la
+firma), \texttt{tests/envio.rs}, \texttt{tests/auth.rs}, \texttt{tests/client\_transport.rs} y las 19 pruebas
+del simulador \texttt{sii-sim}.
+
+\textbf{Brechas y riesgos.}
+\begin{itemize}
+  \item \textbf{Certificación pendiente (CERT-99).} El SII exige que cada emisor (o su software) pase el
+        proceso de certificación en \emph{maullin} antes de emitir en producción. Todo lo anterior se probó
+        contra fixtures y el simulador, nunca contra el SII.
+  \item La documentación técnica del SII cambia; el SDK sigue la versión recogida en
+        \texttt{docs/md/dte-spec.md}. Un cambio de esquema exige actualizar spec, código y fixtures.
+  \item El \texttt{README.md} cita además las Res. Ex. SII N° 80 de 2014 y N° 74 de 2020 (obligatoriedad de
+        factura y boleta electrónica). Su número y alcance exacto deben verificarse con un abogado tributario
+        antes de citarlas en documentos para clientes.
+\end{itemize}
+
+\subsection{Libros de compra y venta}
+El SDK genera el libro de compra/venta electrónico (IECV) en \texttt{libro.rs} (prueba:
+\texttt{tests/libro.rs}). La obligación de llevar y enviar los registros es del contribuyente; desde la
+implementación del Registro de Compras y Ventas (RCV) del SII, el integrador debe confirmar con su asesor
+qué libros sigue debiendo enviar y en qué casos.
+
+\subsection{Ley N° 19.983 de 2004 (factura como título ejecutivo y cesión)}
+Regula el acuse de recibo de mercaderías o servicios y la cesión de facturas. \textbf{No implementado}: el SDK
+no genera acuses de recibo ni archivos de cesión. Un integrador que reciba facturas o las ceda debe resolverlo
+con otra herramienta.
+
+\subsection{Código Tributario}
+Las sanciones por no emitir documentos o emitirlos con errores (art. 97 y siguientes) recaen en el
+contribuyente. El SDK reduce el riesgo de errores de forma (validación de RUT con dígito verificador,
+\texttt{DTE-04}; montos enteros; referencias obligatorias), pero no valida la verdad del contenido.
+
+% =====================================================================
+\section{Firma electrónica: Ley N° 19.799 de 2002}
+
+\textbf{Obligaciones relevantes.} Valor jurídico de los documentos y firmas electrónicas; los DTE se firman con
+el certificado digital de una persona autorizada por el emisor ante el SII.
+
+\textbf{Cómo lo cumple el SDK.} El núcleo firma a través de \texttt{Signer}, sin abrir certificados ni el
+almacén del sistema operativo (\texttt{SIG-03}). La feature \texttt{pkcs12} ofrece \texttt{SiiIdentity}
+(\texttt{cert\_loader.rs}), que carga el certificado y su llave desde PEM o PKCS\#12 en memoria. La CLI lee la
+contraseña del PKCS\#12 desde la variable \texttt{SII\_CERT\_PASSWORD}, nunca desde un argumento
+(\texttt{crates/sii-cli/src/commands/cert.rs}, \texttt{SEC-03}).
+
+\textbf{Evidencia.} \texttt{tests/cert\_loader.rs} (carga y redacción de la llave en \texttt{Debug}),
+\texttt{tests/signature.rs}.
+
+\textbf{Brechas y riesgos.} El SDK no verifica que el certificado esté vigente ni que no esté revocado; el SII
+lo rechazará al autenticar. Conviene que el integrador valide la vigencia antes de firmar.
+
+% =====================================================================
+\section{Protección de datos personales}
+
+\subsection{Ley N° 19.628 y Ley N° 21.719}
+La Ley 19.628 (1999) sobre protección de la vida privada rige el tratamiento de datos personales. La
+Ley 21.719, publicada el 13 de diciembre de 2024, la reforma de fondo (principios, derechos ARCO y portabilidad,
+deber de seguridad, notificación de brechas y una Agencia de Protección de Datos Personales) y entra en
+vigencia 24 meses después de su publicación, es decir, \textbf{desde diciembre de 2026}. La fecha exacta de
+entrada en vigencia debe confirmarla un abogado.
+
+\textbf{Qué datos toca el SDK.} Para armar un DTE recibe RUT, razón social, giro y dirección del emisor y del
+receptor. Si el receptor es persona natural (por ejemplo, en una boleta nominativa o una factura a un
+profesional), son datos personales.
+
+\textbf{Cómo lo trata.} Solo en memoria y solo para producir el XML que exige la ley tributaria (base de
+licitud: obligación legal del emisor). El SDK no persiste datos ni tiene telemetría. \texttt{SEC-02} prohíbe
+escribir llaves en registros y el modelo de seguridad limita lo que se podría registrar.
+
+\textbf{Responsable del tratamiento.} El integrador y el contribuyente: definen finalidad, conservación,
+derechos de los titulares y medidas de seguridad. El SDK no puede cumplir por ellos esas obligaciones.
+
+\textbf{Brechas.} La feature \texttt{tracing} está declarada en \texttt{crates/sii/Cargo.toml} pero no tiene
+dependencia ni eventos; si se implementa, debe registrar solo tipo de DTE, folio, \emph{track id} y estado,
+nunca XML completo ni datos del receptor.
+
+\subsection{Ley N° 21.663 de 2024 (Ley Marco de Ciberseguridad)}
+Impone deberes a los prestadores de servicios esenciales y a los operadores de importancia vital (gestión de
+riesgos, reporte de incidentes a la Agencia Nacional de Ciberseguridad). El SDK no es un servicio; las
+obligaciones recaen en el integrador si califica. El SDK aporta controles que facilitan su cumplimiento
+(detallados en el informe de seguridad): secretos nunca versionados ni registrados, TLS hacia el SII, ambientes
+explícitos y pruebas sin red real.
+
+% =====================================================================
+\section{Propiedad intelectual y licencias}
+
+\begin{itemize}
+  \item \textbf{Licencia del SDK:} \texttt{MIT OR Apache-2.0} (\texttt{LICENSE-MIT}, \texttt{LICENSE-APACHE},
+        campo \texttt{license} del \texttt{Cargo.toml} del workspace).
+  \item \textbf{Código de terceros:} \texttt{LEG-01} prohíbe copiar código de LibreDTE u otras librerías con
+        licencia incompatible o no verificada; la implementación sale de la documentación pública del SII.
+  \item \textbf{Dependencias:} crates de crates.io con licencias permisivas (por ejemplo \texttt{rsa},
+        \texttt{sha1}, \texttt{ureq}). No hay verificación automática de licencias en CI (ver brechas).
+  \item \textbf{Marcas:} ``SII'' se usa solo para describir con qué servicio interopera el SDK, con el aviso de
+        proyecto no oficial.
+\end{itemize}
+
+% =====================================================================
+\section{Matriz de cumplimiento}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.4cm}>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{1.8cm}@{}}
+\caption{Matriz de cumplimiento normativo de sii-sdk.}\label{tab:matriz}\\
+\toprule
+\textbf{Norma} & \textbf{Obligación} & \textbf{Implementación} & \textbf{Evidencia} & \textbf{Estado} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Norma} & \textbf{Obligación} & \textbf{Implementación} & \textbf{Evidencia} & \textbf{Estado} \\
+\midrule
+\endhead
+DL 825 art. 14 & IVA 19\,\% sobre el neto & \texttt{dte.rs} (\texttt{DTE-02}) & \texttt{tests/dte\_model.rs} & Cumple \\
+DL 825 arts. 52--54 & Documentos electrónicos 33, 34, 39, 41, 52, 56, 61 & \texttt{dte.rs}, \texttt{codes.rs} & Fixtures por tipo (\texttt{DTE-01}) & Cumple \\
+DL 825 / Res. 45 & Notas 56/61 con referencia & \texttt{dte.rs} (\texttt{DTE-02}) & \texttt{tests/dte\_model.rs} & Cumple \\
+Res. Ex. 45/2003 & Uso de folios autorizados (CAF) & \texttt{caf.rs} (\texttt{CAF-01}) & \texttt{tests/caf.rs}, \texttt{tests/ted.rs} & Cumple \\
+Res. Ex. 45/2003 & Timbre electrónico (TED) & \texttt{ted.rs} (\texttt{TED-01}, \texttt{TED-02}) & \texttt{tests/ted.rs} (\texttt{DD} byte a byte) & Cumple \\
+Res. Ex. 45/2003 & Firma del documento y del envío & \texttt{signature.rs}, \texttt{envio.rs} & \texttt{tests/signature.rs}, \texttt{tests/envio.rs} & Cumple \\
+Res. Ex. 45/2003 & Autenticación, envío y consulta & \texttt{auth.rs}, \texttt{client.rs} & \texttt{tests/auth.rs}, \texttt{tests/client\_transport.rs}, \texttt{sii-sim} & Cumple (simulado) \\
+Res. Ex. 45/2003 & Certificación del software & --- & --- & Pendiente (\texttt{CERT-99}) \\
+Libros IECV & Libro de compra/venta & \texttt{libro.rs} & \texttt{tests/libro.rs} & Cumple (verificar vigencia con RCV) \\
+Ley 19.983 & Acuse de recibo y cesión & --- & --- & No implementado \\
+Ley 19.799 & Firma con certificado del usuario autorizado & \texttt{Signer}, \texttt{cert\_loader.rs} (\texttt{SIG-03}, \texttt{SEC-03}) & \texttt{tests/cert\_loader.rs} & Cumple \\
+Ley 19.628 / 21.719 & Licitud, minimización, seguridad & Solo memoria, sin persistencia ni registro (\texttt{SEC-02}) & Revisión de código; \texttt{tests/caf.rs} (redacción) & Cumple en el SDK; responsable: integrador \\
+Ley 21.663 & Gestión de riesgos e incidentes & Controles de \texttt{SEC-01..03} & Informe de seguridad & Aplica al integrador \\
+Ley 17.336 / licencias & Respeto de licencias de terceros & \texttt{LEG-01} & \texttt{NOTICE}, licencias & Cumple (sin verificación automática) \\
+\bottomrule
+\end{longtable}
+
+% =====================================================================
+\section{Brechas y riesgos}\label{sec:brechas}
+
+\begin{enumerate}
+  \item \textbf{Certificación ante el SII pendiente} (\texttt{CERT-99}, manual del dueño). Riesgo alto si se usa en
+        producción antes de completarla.
+  \item \textbf{Acuse de recibo y cesión (Ley 19.983) no implementados.} Riesgo medio para integradores que reciben
+        o ceden facturas.
+  \item \textbf{Sin auditoría de dependencias ni de licencias en CI} (\texttt{.github/workflows/ci.yml} corre
+        \texttt{fmt}, \texttt{clippy}, pruebas y documentación). Riesgo medio: una vulnerabilidad o licencia
+        incompatible en una dependencia no se detecta automáticamente.
+  \item \textbf{Feature \texttt{tracing} vacía.} Riesgo bajo hoy; si se implementa sin cuidado, podría registrar
+        datos personales.
+  \item \textbf{Tasa de IVA fija en código.} Riesgo bajo: un cambio legal exige publicar una versión nueva.
+  \item \textbf{Referencias normativas del README sin verificar} (Res. 80/2014, Res. 74/2020). Riesgo bajo, de
+        comunicación.
+\end{enumerate}
+
+% =====================================================================
+\section{Glosario}
+
+\begin{glosario}
+  \termino{CAF}{Código de Autorización de Folios: archivo firmado por el SII que autoriza un rango de folios y trae la llave privada para timbrar.}
+  \termino{DTE}{Documento Tributario Electrónico.}
+  \termino{IECV}{Información Electrónica de Compras y Ventas (libros electrónicos).}
+  \termino{Integrador}{Sistema que usa el SDK para emitir por cuenta de un contribuyente.}
+  \termino{RCV}{Registro de Compras y Ventas que mantiene el SII.}
+  \termino{TED}{Timbre Electrónico DTE: bloque firmado con la llave del CAF que se imprime como PDF417.}
+  \termino{XMLDSig}{Estándar W3C de firma digital para XML.}
+\end{glosario}
+
+\section{Referencias}
+\begin{itemize}
+  \item Decreto Ley N° 825 de 1974, Ley sobre Impuesto a las Ventas y Servicios (texto vigente en bcn.cl).
+  \item Ley N° 19.888 (2003), Ley N° 20.727 (2014) y Ley N° 21.210 (2020), en lo que modifican el DL 825.
+  \item Resolución Exenta SII N° 45 de 2003 y documentación técnica de factura y boleta electrónica (sii.cl).
+  \item Ley N° 19.799 de 2002 sobre documentos y firma electrónica.
+  \item Ley N° 19.983 de 2004 sobre transferencia y mérito ejecutivo de la factura.
+  \item Ley N° 19.628 de 1999 y Ley N° 21.719 de 2024 sobre protección de datos personales.
+  \item Ley N° 21.663 de 2024, Ley Marco de Ciberseguridad.
+  \item Repositorio: \texttt{.ai-context/constraints.md}, \texttt{.ai-context/security-model.md},
+        \texttt{docs/md/dte-spec.md}, \texttt{tasks/README.md}.
+\end{itemize}
+
+\end{document}

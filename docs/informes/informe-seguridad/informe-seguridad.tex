@@ -1,0 +1,225 @@
+% informe-seguridad.tex — Informe de seguridad de sii-sdk (TASK-HDOC-03).
+% Compilar con docs/build-docs.sh (tectonic -> PDF, pandoc -> DOCX).
+% Controles, rutas y pruebas citados se leyeron del repositorio (rama develop-AGENTS, 2026-12-07).
+\documentclass{../../plantilla/raysac-informe}
+
+\producto{sii-sdk}
+\titulo{Informe de seguridad}
+\titulocorto{Informe de seguridad}
+\version{0.1.0}
+\fecha{2026-12-07}
+\clasificacion{Público}
+\autor{raysac}
+
+\begin{document}
+
+\portada
+
+\begin{controlversiones}
+  \cvfila{1.0}{2026-12-07}{raysac}{Versión inicial (TASK-HDOC-03): activos, superficies, modelo STRIDE, controles con referencia a constraints.md y al código, gestión de secretos, respuesta a incidentes y brechas.}
+\end{controlversiones}
+\clearpage
+
+\preliminares
+
+\setlength{\emergencystretch}{3em}
+
+% =====================================================================
+\section{Resumen ejecutivo}
+
+El SDK maneja el material más sensible de un emisor electrónico: la \textbf{llave privada del CAF} (timbra
+documentos) y la \textbf{llave privada del certificado digital} del usuario autorizado (firma y autentica ante el
+SII). Quien obtenga cualquiera de las dos puede emitir documentos tributarios a nombre del contribuyente.
+
+El diseño reduce el riesgo con tres decisiones: un núcleo \emph{sans-IO} que no toca archivos, reloj ni red
+(\texttt{API-01}); la firma inyectada a través de \texttt{Signer} (\texttt{SIG-03}); y reglas estrictas de
+secretos (\texttt{SEC-01..03}): nunca versionados, nunca en registros ni en \texttt{Debug}, y en la CLI solo
+desde archivo y variable de entorno. Las pruebas no tocan la red real ni usan secretos reales (\texttt{QA-01}):
+autogeneran llaves RSA de prueba y usan el simulador \texttt{sii-sim}, que se niega a escuchar fuera de
+\texttt{127.0.0.1}.
+
+Brechas principales (Sección~\ref{sec:brechas}): sin auditoría de dependencias en CI, el crate \texttt{rsa}
+\texttt{0.9.10} con un aviso de canal lateral por confirmar, y la feature \texttt{tracing} declarada sin implementar.
+
+% =====================================================================
+\section{Alcance}
+
+Componentes del workspace (versión \texttt{0.1.0}):
+\begin{itemize}
+  \item \texttt{crates/sii}: librería. Features: \texttt{http} (cliente HTTPS con \texttt{ureq}),
+        \texttt{pkcs12} (carga de certificados), \texttt{serde}, \texttt{tracing}.
+  \item \texttt{crates/sii-cli}: binario \texttt{sii} para operar desde la terminal.
+  \item \texttt{crates/sii-sim}: simulador local de los servicios del SII, solo para pruebas.
+\end{itemize}
+Fuera de alcance: el sistema integrador (custodia de llaves en su infraestructura, base de datos, usuarios) y
+los servidores del SII.
+
+% =====================================================================
+\section{Activos}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}p{5.6cm}@{}}
+\caption{Activos protegidos y dónde viven.}\label{tab:activos}\\
+\toprule
+\textbf{Activo} & \textbf{Impacto si se compromete} & \textbf{Dónde vive en el SDK} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Activo} & \textbf{Impacto si se compromete} & \textbf{Dónde vive en el SDK} \\
+\midrule
+\endhead
+Llave privada del CAF & Timbrar documentos falsos con folios válidos del emisor & Memoria, campo privado de \texttt{Caf} (\texttt{caf.rs}); \texttt{Debug} redactado \\
+Llave del certificado digital & Firmar y autenticarse ante el SII como el usuario autorizado & Memoria, \texttt{SiiIdentity} (\texttt{cert\_loader.rs}); \texttt{Debug} redactado \\
+Contraseña del PKCS\#12 & Abrir el certificado & Variable \texttt{SII\_CERT\_PASSWORD} (solo CLI) \\
+Token de sesión del SII & Enviar y consultar como el emisor mientras dure & \texttt{Token} (\texttt{auth.rs}); \texttt{Debug} y \texttt{Display} muestran \texttt{[REDACTED]} \\
+Contenido de los DTE & Datos tributarios y personales del receptor; integridad del documento & Memoria; XML firmado \\
+Llave pública del SII & Confianza en el CAF (firma \texttt{FRMA}) & Entregada por el integrador a \texttt{Caf::parse\_and\_verify} \\
+\bottomrule
+\end{longtable}
+
+% =====================================================================
+\section{Superficies de ataque}
+
+\begin{enumerate}
+  \item \textbf{Entrada de la librería:} XML del CAF, datos del DTE, XML recibido para verificar firma. Todo
+        dato externo se valida al construir los tipos (por ejemplo RUT con dígito verificador, \texttt{DTE-04}).
+  \item \textbf{Red hacia el SII:} \texttt{HttpTransport} (feature \texttt{http}) con \texttt{ureq} y TLS, tiempo
+        máximo de 30 segundos por petición (\texttt{transport.rs}); destinos \texttt{maullin.sii.cl} y
+        \texttt{palena.sii.cl} fijados en \texttt{codes.rs}.
+  \item \textbf{CLI:} rutas de archivos de certificado, CAF y XML dadas por el usuario; contraseña desde el
+        entorno.
+  \item \textbf{Simulador:} servidor HTTP local; rechaza direcciones que no sean de \emph{loopback}
+        (\texttt{SimError::NonLoopbackAddress}, \texttt{crates/sii-sim/src/error.rs}).
+  \item \textbf{Cadena de suministro:} dependencias de crates.io y el propio paquete publicado (repositorio
+        público).
+\end{enumerate}
+
+% =====================================================================
+\section{Modelo de amenazas (STRIDE)}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.1cm}>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}p{7.3cm}@{}}
+\caption{Amenazas STRIDE y controles.}\label{tab:stride}\\
+\toprule
+\textbf{Categoría} & \textbf{Amenaza} & \textbf{Control (ID y código)} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Categoría} & \textbf{Amenaza} & \textbf{Control (ID y código)} \\
+\midrule
+\endhead
+Suplantación & Un CAF falsificado o de otro emisor se usa para timbrar & \texttt{CAF-01}: verificación de \texttt{FRMA} con la llave pública del SII (\texttt{Caf::parse\_and\_verify}); folios fuera de rango son \texttt{Error::FolioOutOfRange} (\texttt{tests/caf.rs}, \texttt{tests/ted.rs}) \\
+Suplantación & Un servidor falso se hace pasar por el SII & TLS en \texttt{HttpTransport}; URLs del SII fijas por ambiente (\texttt{codes.rs}) \\
+Manipulación & Se altera un DTE firmado (folio, monto) & \texttt{SIG-01}/\texttt{SIG-02}: verificación XMLDSig real; \texttt{test\_tamper\_payload\_detection} en \texttt{tests/signature.rs} \\
+Manipulación & Se modifica el timbre (\texttt{DD}) & \texttt{TED-01}: \texttt{DD} canónico comparado byte a byte y firmado con RSA-SHA1 (\texttt{tests/ted.rs}) \\
+Repudio & El emisor niega haber enviado un documento & El SII devuelve un \emph{track id} por envío (\texttt{envio.rs}, \texttt{client.rs}); el integrador debe conservarlo junto al XML firmado \\
+Divulgación & Llaves o token aparecen en registros o errores & \texttt{SEC-02}: \texttt{Debug} redactado en \texttt{Caf}, \texttt{SiiIdentity} y \texttt{Token} (pruebas en \texttt{caf.rs} y \texttt{tests/cert\_loader.rs}) \\
+Divulgación & Secretos reales en el repositorio público & \texttt{SEC-01}: \texttt{.gitignore} excluye \texttt{*.pfx}, \texttt{*.p12}, \texttt{*.pem}, \texttt{*.key}, \texttt{caf.xml}, \texttt{caf-*.xml} y \texttt{.env*}; pruebas con llaves autogeneradas (ADR-05) \\
+Divulgación & Contraseña del certificado en el historial de la terminal & \texttt{SEC-03}: la CLI la lee de \texttt{SII\_CERT\_PASSWORD} (\texttt{commands/cert.rs}) \\
+Denegación de servicio & El SII no responde y bloquea al integrador & Tiempo máximo de 30 s por petición en \texttt{HttpTransport} \\
+Elevación de privilegios & Uso accidental de producción en pruebas & \texttt{SEC-04}: \texttt{Ambiente} sin valor por defecto (ADR-07); \texttt{QA-01}: pruebas solo contra \texttt{sii-sim} o \texttt{MemoryTransport} \\
+Elevación de privilegios & El simulador expuesto en la red acepta envíos & \texttt{sii-sim} solo escucha en \texttt{127.0.0.1} (\texttt{NonLoopbackAddress}) \\
+\bottomrule
+\end{longtable}
+
+% =====================================================================
+\section{Controles implementados}
+
+\subsection{Seguridad del código}
+\begin{itemize}
+  \item \texttt{unsafe\_code = "forbid"}, \texttt{unwrap\_used = "deny"} y \texttt{panic = "deny"} en los
+        \emph{lints} del workspace (\texttt{Cargo.toml}): sin código inseguro ni caídas por datos inesperados.
+  \item CI (\texttt{.github/workflows/ci.yml}): \texttt{cargo fmt --check}, \texttt{clippy} con
+        \texttt{-D warnings} (también del núcleo sin features), pruebas del workspace y \texttt{cargo doc}.
+  \item Hora inyectada en el núcleo (\texttt{QA-03}), lo que hace reproducibles TED y firmas en pruebas.
+\end{itemize}
+
+\subsection{Criptografía}
+\begin{itemize}
+  \item Firma RSA con SHA-1 para el TED (\texttt{FRMT}) y para el CAF (\texttt{FRMA}), y XMLDSig para documentos
+        y envíos. Crates \texttt{rsa} \texttt{0.9.10} y \texttt{sha1} \texttt{0.10}.
+  \item SHA-1 es débil frente a colisiones, pero el algoritmo lo fija el SII en su especificación: el SDK no
+        puede cambiarlo sin romper la interoperabilidad. Se registra como riesgo aceptado del dominio.
+  \item El SDK no cifra datos en reposo porque no persiste nada; la custodia de llaves en disco es del
+        integrador (se recomienda un almacén de secretos o un HSM y nunca la base de datos en claro).
+\end{itemize}
+
+\subsection{Gestión de secretos}
+\begin{itemize}
+  \item Nunca versionados (\texttt{SEC-01}); el repositorio es público.
+  \item Nunca en registros, errores, \texttt{Display} ni \texttt{Debug} (\texttt{SEC-02}).
+  \item En la CLI, desde archivo y variable de entorno (\texttt{SEC-03}).
+  \item El mantenedor usa un \emph{hook} local de \texttt{pre-commit} con \texttt{gitleaks}; no es parte del
+        repositorio ni del CI (ver brechas).
+\end{itemize}
+
+\subsection{Pruebas sin red ni secretos reales}
+152 pruebas (\texttt{\#[test]}) en tres crates, sin red real: \texttt{MemoryTransport} y el simulador
+\texttt{sii-sim} reemplazan al SII (\texttt{QA-01}). Las llaves se generan en cada prueba.
+
+% =====================================================================
+\section{Auditoría y trazabilidad}
+
+El SDK no lleva registro propio. Lo que permite auditar un envío lo produce el SII (\emph{track id} y estados),
+y el SDK lo entrega como valores de dominio (\texttt{API-02}). El integrador debe guardar: XML firmado de cada
+documento, \emph{track id}, respuestas de estado y quién ordenó la emisión.
+
+La feature \texttt{tracing} (\texttt{crates/sii/Cargo.toml}) está declarada pero vacía: no emite eventos.
+
+% =====================================================================
+\section{Respuesta a incidentes}
+
+Procedimiento para el integrador y el dueño del proyecto:
+\begin{enumerate}
+  \item \textbf{Llave del certificado comprometida:} revocar el certificado con su proveedor, emitir uno nuevo y
+        revisar en el SII los documentos emitidos desde la fecha probable del compromiso.
+  \item \textbf{CAF comprometido:} solicitar la anulación de los folios no usados en el SII y pedir un CAF nuevo.
+  \item \textbf{Secreto publicado en un repositorio:} considerarlo comprometido aunque se borre (el historial y las
+        copias persisten); rotar primero y luego purgar el historial.
+  \item \textbf{Vulnerabilidad en el SDK:} reporte privado al mantenedor, corrección en una rama \texttt{dev/*},
+        versión de parche y aviso a los usuarios del crate.
+  \item Si el integrador está sujeto a la Ley 21.663 o a la Ley 21.719, aplicar sus plazos de notificación.
+\end{enumerate}
+Aún no existe un archivo \texttt{SECURITY.md} con el canal de reporte (ver brechas).
+
+% =====================================================================
+\section{Brechas}\label{sec:brechas}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{5.6cm}>{\raggedright\arraybackslash}p{1.6cm}>{\raggedright\arraybackslash}p{6.8cm}@{}}
+\caption{Brechas de seguridad y acción propuesta.}\label{tab:brechas}\\
+\toprule
+\textbf{Brecha} & \textbf{Riesgo} & \textbf{Acción propuesta} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Brecha} & \textbf{Riesgo} & \textbf{Acción propuesta} \\
+\midrule
+\endhead
+Sin \texttt{cargo audit} ni \texttt{cargo deny} en CI & Medio & Agregar ambos al CI (vulnerabilidades y licencias) \\
+\texttt{rsa} \texttt{0.9.10}: aviso de canal lateral de tiempo (Marvin, RUSTSEC-2023-0071) por confirmar & Medio & Confirmar con \texttt{cargo audit}; evaluar el riesgo para firma local (sin oráculo remoto) y migrar cuando haya versión corregida \\
+Feature \texttt{tracing} declarada y vacía & Bajo & Implementarla con lista blanca de campos o quitarla \\
+Sin escaneo de secretos en CI (solo \emph{hook} local) & Medio & Agregar \texttt{gitleaks} al CI \\
+Sin \texttt{SECURITY.md} & Bajo & Publicar canal de reporte de vulnerabilidades \\
+SHA-1 impuesto por el SII & Aceptado & Seguir la especificación; revisar si el SII la actualiza \\
+Sin certificación real (\texttt{CERT-99}) & Alto en producción & Completar la certificación antes de emitir en \emph{palena} \\
+\bottomrule
+\end{longtable}
+
+% =====================================================================
+\section{Glosario}
+
+\begin{glosario}
+  \termino{CAF}{Código de Autorización de Folios del SII.}
+  \termino{HSM}{Módulo de seguridad de hardware para custodiar llaves.}
+  \termino{STRIDE}{Suplantación, manipulación, repudio, divulgación, denegación de servicio y elevación de privilegios.}
+  \termino{TED}{Timbre Electrónico DTE.}
+  \termino{Track id}{Identificador que el SII asigna a cada envío.}
+\end{glosario}
+
+\section{Referencias}
+\begin{itemize}
+  \item \texttt{.ai-context/constraints.md} y \texttt{.ai-context/security-model.md}.
+  \item \texttt{docs/md/dte-spec.md} (especificación usada por el SDK).
+  \item Informe legal de este repositorio (\texttt{docs/informes/informe-legal/}).
+  \item RustSec Advisory Database, aviso RUSTSEC-2023-0071 (crate \texttt{rsa}).
+\end{itemize}
+
+\end{document}
