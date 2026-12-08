@@ -17,6 +17,7 @@
 
 \begin{controlversiones}
   \cvfila{1.0}{2026-12-07}{raysac}{Versión inicial (TASK-HDOC-03): marco normativo chileno que toca el SDK, cómo lo cumple el código, evidencia, brechas y matriz de cumplimiento.}
+  \cvfila{1.1}{2026-12-07}{raysac}{Corrección de cifras de pruebas con una ejecución real (HDOC-04).}
 \end{controlversiones}
 
 \avisolegalestandar
@@ -45,8 +46,9 @@ Por eso este informe separa dos preguntas en cada norma:
 Conclusiones principales:
 \begin{itemize}
   \item El formato, el timbre (TED), la firma XMLDSig y el protocolo de envío y consulta siguen la
-        documentación técnica pública del SII (\texttt{docs/md/dte-spec.md}) y están cubiertos por 152 pruebas
-        automatizadas (128 en \texttt{sii}, 19 en \texttt{sii-sim}, 5 en \texttt{sii-cli}).
+        documentación técnica pública del SII (\texttt{docs/md/dte-spec.md}) y están cubiertos por 165 pruebas
+        automatizadas (128 en \texttt{sii}, 18 en \texttt{sii-sim} y 5 en \texttt{sii-cli}, más 14 ejemplos de
+        documentación; ver informe de pruebas).
   \item El SDK \textbf{no está certificado} ante el SII: la certificación en el ambiente \emph{maullin} es la tarea
         manual \texttt{CERT-99}, pendiente. Hasta entonces no debe usarse para emitir en producción.
   \item No se ha copiado código de terceros con licencia incompatible (\texttt{LEG-01}); el aviso de proyecto no
