@@ -39,8 +39,7 @@ autogeneran llaves RSA de prueba y usan el simulador \texttt{sii-sim}, que se ni
 \texttt{127.0.0.1}.
 
 Brechas principales (Sección~\ref{sec:brechas}): sin auditoría de dependencias en CI, el crate \texttt{rsa}
-\texttt{0.9.10} con un aviso de canal lateral por confirmar, la regla \texttt{SEC-04} citada en el código pero
-ausente de \texttt{constraints.md}, y la feature \texttt{tracing} declarada sin implementar.
+\texttt{0.9.10} con un aviso de canal lateral por confirmar, y la feature \texttt{tracing} declarada sin implementar.
 
 % =====================================================================
 \section{Alcance}
@@ -116,7 +115,7 @@ Divulgación & Llaves o token aparecen en registros o errores & \texttt{SEC-02}:
 Divulgación & Secretos reales en el repositorio público & \texttt{SEC-01}: \texttt{.gitignore} excluye \texttt{*.pfx}, \texttt{*.p12}, \texttt{*.pem}, \texttt{*.key}, \texttt{caf.xml}, \texttt{caf-*.xml} y \texttt{.env*}; pruebas con llaves autogeneradas (ADR-05) \\
 Divulgación & Contraseña del certificado en el historial de la terminal & \texttt{SEC-03}: la CLI la lee de \texttt{SII\_CERT\_PASSWORD} (\texttt{commands/cert.rs}) \\
 Denegación de servicio & El SII no responde y bloquea al integrador & Tiempo máximo de 30 s por petición en \texttt{HttpTransport} \\
-Elevación de privilegios & Uso accidental de producción en pruebas & \texttt{Ambiente} sin valor por defecto (ADR-07); \texttt{QA-01}: pruebas solo contra \texttt{sii-sim} o \texttt{MemoryTransport} \\
+Elevación de privilegios & Uso accidental de producción en pruebas & \texttt{SEC-04}: \texttt{Ambiente} sin valor por defecto (ADR-07); \texttt{QA-01}: pruebas solo contra \texttt{sii-sim} o \texttt{MemoryTransport} \\
 Elevación de privilegios & El simulador expuesto en la red acepta envíos & \texttt{sii-sim} solo escucha en \texttt{127.0.0.1} (\texttt{NonLoopbackAddress}) \\
 \bottomrule
 \end{longtable}
@@ -196,7 +195,6 @@ Aún no existe un archivo \texttt{SECURITY.md} con el canal de reporte (ver brec
 \endhead
 Sin \texttt{cargo audit} ni \texttt{cargo deny} en CI & Medio & Agregar ambos al CI (vulnerabilidades y licencias) \\
 \texttt{rsa} \texttt{0.9.10}: aviso de canal lateral de tiempo (Marvin, RUSTSEC-2023-0071) por confirmar & Medio & Confirmar con \texttt{cargo audit}; evaluar el riesgo para firma local (sin oráculo remoto) y migrar cuando haya versión corregida \\
-\texttt{SEC-04} citado en \texttt{codes.rs} pero ausente de \texttt{constraints.md} & Bajo & Agregar \texttt{SEC-04} (sin ambiente por defecto) a \texttt{constraints.md} \\
 Feature \texttt{tracing} declarada y vacía & Bajo & Implementarla con lista blanca de campos o quitarla \\
 Sin escaneo de secretos en CI (solo \emph{hook} local) & Medio & Agregar \texttt{gitleaks} al CI \\
 Sin \texttt{SECURITY.md} & Bajo & Publicar canal de reporte de vulnerabilidades \\
