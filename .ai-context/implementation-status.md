@@ -2,10 +2,10 @@
 
 Qué existe en el código hoy vs. lo que el SDK debe ser. Lo mantiene el orquestador al integrar cada tarea.
 
-> **2026-12-07 — todas las tareas de código integradas en `develop-AGENTS` salvo CERT-99 (manual del dueño).**
+> **2026-12-08 — todas las tareas de código integradas en `develop-AGENTS` salvo CERT-99 (manual del dueño).**
 > 165 pruebas en verde (151 `#[test]` + 14 doc-tests; `cargo test --workspace --all-features`), CI verde en
-> Ubuntu, macOS y Windows desde FIX-11. Pendientes: QA-01 (cobertura/mutación), SEC-01 (auditoría de
-> dependencias, `SECURITY.md`), DOCS-02 (en curso con agy).
+> Ubuntu, macOS y Windows desde FIX-11. DOCS-02 alinea diagramas, `public-api.md` y `architecture.md` con la
+> API implementada. Pendientes: QA-01 (cobertura/mutación), SEC-01 (auditoría de dependencias, `SECURITY.md`).
 
 ## Mapa tarea → módulo
 
@@ -26,8 +26,10 @@ Qué existe en el código hoy vs. lo que el SDK debe ser. Lo mantiene el orquest
 | `sii-sim` (simulador en memoria y HTTP loopback, 6 escenarios) | SIM-01 | ✅ | |
 | `sii-cli` (bin `sii`: `dte`, `envio`, `libro`) | CLI-01 | ✅ | |
 | README por crate, `docs/md/release.md`, CHANGELOG | DOCS-01 | ✅ | |
-| Envío sin firma rechazado; rechazo de subida como valor | FIX-10 | ✅ | |
+| Envío sin firma rechazado (`Error::EnvioSinFirma`); rechazo de subida como valor (`ResultadoUpload::Rechazado`) | FIX-10 | ✅ | |
+| Fixtures sin conversión CRLF en Windows (`.gitattributes`) | FIX-11 | ✅ | |
 | Informes técnico, legal, seguridad, integración y pruebas | HDOC-01..04, DOCOPS-01 | ✅ | PDF/DOCX en la release `docs-latest` |
+| Diagramas y `public-api.md` alineados con la API real; sin módulo `folio` en `architecture.md` | DOCS-02 | ✅ | verificado contra `crates/sii/src` |
 | Certificación real contra maullin | CERT-99 | ⬜ (dueño) | |
 
 ## Contrato del simulador (insumo para SIM-01)
@@ -43,8 +45,12 @@ El simulador implementa `sii::Transport` y responde por sufijo de URL (válido p
 
 ## Brechas conocidas
 
-- `cargo doc` avisa colisión de nombre entre la lib `sii` y el bin `sii` (bug conocido de cargo); resolver en DOCS-01.
+- `cargo doc` avisa colisión de nombre entre la lib `sii` y el bin `sii` (bug conocido de cargo); `sii-cli` usa `doc = false` en el binario para evitarla.
 - ~~El cliente usa URLs fijas por ambiente~~: resuelto en SIM-01/CLI-01 con `sii_sim::SimTransport::http(url)` como transporte.
+- **No hay módulo `folio`:** el SDK solo valida un folio contra el rango del CAF (`Caf::verificar_folio`, `Dte::timbrar`); elegir el siguiente folio, persistir el estado y detectar el agotamiento es del host.
+- `Dte::timbrar` no verifica la firma `FRMA` del CAF (se verifica al cargarlo con `Caf::parse_and_verify`).
+- El SDK no reintenta ni espera: la consulta periódica del estado (`EPR`, `REC`, `PRD`, `PDR`, `-11` ⇒ `EnProceso`) y la renovación del token son del host.
+- Hallazgos de HDOC-02 sin tarea: boleta 39 suma IVA sobre netos (validar en CERT-99), CI con `stable` sin fijar, `tracing` sin uso, fixtures duplicados.
 
 ## Decisiones de alcance pendientes del dueño
 

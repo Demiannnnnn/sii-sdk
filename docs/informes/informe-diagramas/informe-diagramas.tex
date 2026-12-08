@@ -1,14 +1,14 @@
-% informe-diagramas.tex — Informe de diagramas de sii-sdk (TASK-HDOC-02).
+% informe-diagramas.tex — Informe de diagramas de sii-sdk (TASK-HDOC-02, actualizado en TASK-DOCS-02).
 % Compilar con docs/build-docs.sh (tectonic -> PDF, pandoc -> DOCX).
 % Cada diagrama se presenta a página completa con su explicación. Las notas de
-% "Correspondencia con el código" se verificaron leyendo crates/ al 2026-12-04.
+% "Correspondencia con el código" se verificaron leyendo crates/ al 2026-12-07.
 \documentclass{../../plantilla/raysac-informe}
 
 \producto{sii-sdk}
 \titulo{Informe de diagramas}
 \titulocorto{Informe de diagramas}
 \version{0.1.0}
-\fecha{2026-12-04}
+\fecha{2026-12-07}
 \clasificacion{Público}
 \autor{raysac}
 
@@ -18,6 +18,7 @@
 
 \begin{controlversiones}
   \cvfila{1.0}{2026-12-04}{raysac}{Versión inicial (TASK-HDOC-02): diez diagramas de HDOC-01 explicados y contrastados con el código.}
+  \cvfila{1.1}{2026-12-07}{raysac}{TASK-DOCS-02: los \texttt{.puml} se corrigen para seguir la API implementada; las secciones de correspondencia indican lo corregido y lo que sigue siendo conceptual.}
 \end{controlversiones}
 \clearpage
 
@@ -79,11 +80,11 @@ agregaron diagramas nuevos en esta tarea: los diez existentes cubren los mínimo
 entidades con ciclo de vida y ecosistema).
 
 \begin{nota}
-Varios diagramas de HDOC-01 se dibujaron a partir de la API \emph{objetivo} de
-\texttt{.ai-context/public-api.md} y no coinciden en todos los nombres con la API implementada.
-Cada sección termina con una subsección ``Correspondencia con el código'' que indica qué es exacto y
-qué difiere; la sección~\ref{sec:resumen-diferencias} resume las diferencias para corregir los
-\texttt{.puml} en una tarea posterior.
+Los diagramas de HDOC-01 se habían dibujado a partir de la API \emph{objetivo} y diferían de la API
+implementada. La tarea DOCS-02 corrigió los \texttt{.puml} (y \texttt{.ai-context/public-api.md}) para que
+sigan el código. Cada sección termina con una subsección ``Correspondencia con el código'' que indica
+qué se corrigió y qué sigue siendo una simplificación; la sección~\ref{sec:resumen-diferencias}
+resume las correcciones aplicadas.
 \end{nota}
 
 % =====================================================================
@@ -154,8 +155,9 @@ Coincide con el código. La API invocada por el host corresponde a las re-export
   \item \textbf{\texttt{crates/sii} (núcleo \emph{sans-IO}):} doce componentes que corresponden a
         los módulos \texttt{types}/\texttt{codes}, \texttt{caf}, \texttt{dte}, \texttt{ted},
         \texttt{signature}, \texttt{envio}, \texttt{libro}, \texttt{auth}, \texttt{client},
-        \texttt{transport}, más \texttt{http} (feature \texttt{http}, \texttt{HttpTransport}) y
-        \texttt{pkcs12} (feature \texttt{pkcs12}, \texttt{SiiIdentity}).
+        \texttt{transport}, más \texttt{transport.rs} con la feature \texttt{http}
+        (\texttt{HttpTransport}) y \texttt{cert\_loader.rs} con la feature \texttt{pkcs12}
+        (\texttt{SiiIdentity}).
   \item \textbf{\texttt{crates/sii-sim}:} el motor de simulación con escenarios y el servidor HTTP
         en \emph{loopback} (\texttt{127.0.0.1:8080} por omisión).
   \item \textbf{\texttt{crates/sii-cli}:} el binario \texttt{sii} con los comandos \texttt{dte},
@@ -184,12 +186,13 @@ empaqueta, \texttt{client} sube mediante \texttt{transport}.
 \subsection{Correspondencia con el código}
 
 \begin{itemize}
-  \item Los módulos existen con esos nombres en \texttt{crates/sii/src}; el componente \texttt{http}
-        no es un módulo aparte: \texttt{HttpTransport} vive en \texttt{transport.rs} bajo
-        \texttt{\#[cfg(feature = "http")]}, y \texttt{pkcs12} corresponde a \texttt{cert\_loader.rs}.
-  \item La flecha ``\texttt{signature} canonicaliza C14N y firma DTE'' hacia \texttt{dte} es
-        conceptual: en el código \texttt{signature} no importa \texttt{dte}; recibe los bytes XML
-        (\texttt{sign\_dte(xml, signer, cert)}).
+  \item Los módulos existen con esos nombres en \texttt{crates/sii/src}. El diagrama (corregido en
+        DOCS-02) rotula los componentes de las features con su archivo: \texttt{HttpTransport} vive en
+        \texttt{transport.rs} bajo \texttt{\#[cfg(feature = "http")]} y \texttt{SiiIdentity} en
+        \texttt{cert\_loader.rs}.
+  \item La relación de \texttt{signature} con \texttt{dte} se dibuja discontinua y rotulada ``opera
+        sobre los bytes XML del DTE'': en el código \texttt{signature} no importa \texttt{dte}; recibe
+        los bytes (\texttt{sign\_dte(xml, signer, cert)}).
   \item \texttt{sii-cli} depende de \texttt{sii} y de \texttt{sii-sim} (feature \texttt{http}), como
         indica el diagrama.
 \end{itemize}
@@ -214,61 +217,61 @@ Cinco paquetes:
   \item \textbf{types \& codes:} \texttt{Rut}, \texttt{Monto}, \texttt{TipoDte} (con los códigos
         33, 34, 39, 41, 52, 56, 61) y \texttt{Ambiente}.
   \item \textbf{caf \& ted:} \texttt{Caf} y \texttt{Ted}.
-  \item \textbf{dte \& envio:} \texttt{Dte}, \texttt{DteTimbrado}, \texttt{DteFirmado} y
-        \texttt{EnvioDte}.
-  \item \textbf{signature \& auth:} las interfaces \texttt{Signer} y \texttt{Certificate}, y
-        \texttt{Token}.
+  \item \textbf{dte \& envio:} \texttt{Dte}, \texttt{DteTimbrado} y \texttt{EnvioDte}.
+  \item \textbf{signature \& auth:} las interfaces \texttt{Signer} y \texttt{Certificate},
+        \texttt{SignatureOptions}, la función \texttt{sign\_dte} y \texttt{Token}.
   \item \textbf{client \& transport:} la interfaz \texttt{Transport}, \texttt{SiiClient<T>},
-        \texttt{EstadoEnvio} y \texttt{DetalleEnvio}.
+        \texttt{ResultadoUpload}, \texttt{RechazoUpload}, \texttt{EstadoEnvio} y \texttt{DetalleEnvio}.
 \end{itemize}
 
 \subsection{Decisiones que refleja}
 
 \begin{itemize}
-  \item \textbf{Estados como tipos:} un documento pasa por tipos distintos (sin timbrar,
-        timbrado, firmado), de modo que el compilador impide enviar un DTE sin timbre.
+  \item \textbf{Estados como tipos:} un documento pasa por tipos distintos (\texttt{Dte} sin
+        timbrar y \texttt{DteTimbrado}); el DTE firmado es el XML (\texttt{Vec<u8>}) que devuelve
+        \texttt{sign\_dte} y que \texttt{EnvioDte::agregar} recibe.
   \item \textbf{\texttt{Caf} implementa \texttt{Signer}:} el TED se firma con la llave del CAF sin
         exponerla.
   \item \textbf{Cliente genérico} sobre \texttt{T: Transport}.
-  \item \textbf{\texttt{EstadoEnvio} como enumeración} con el detalle en cada variante (ADR-04).
+  \item \textbf{\texttt{EstadoEnvio} y \texttt{ResultadoUpload} como enumeraciones}: el rechazo del
+        SII, en la carga o en la consulta, es un valor de dominio (ADR-04).
 \end{itemize}
 
 \subsection{Cómo leerlo}
 
 Las cajas con ``C'' son estructuras, ``E'' enumeraciones e ``I'' interfaces (\emph{traits}); los
 atributos con ``-'' son privados y los métodos con ``+'' públicos. Las flechas indican composición o
-uso con su rol (``contiene'', ``emisor/receptor'', ``agrupa'').
+uso con su rol (``contiene'', ``emisor/receptor'', ``agrupa su salida'').
 
 \subsection{Correspondencia con el código}
 
-Este diagrama es el que más difiere de la API implementada. Diferencias verificadas:
+Este diagrama era el que más difería de la API implementada; DOCS-02 lo corrigió. Cambios aplicados
+(tabla~\ref{tab:dif-clases}), todos verificados contra \texttt{crates/sii/src}:
 
 \begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}p{9.4cm}@{}}
-\caption{Diferencias entre \texttt{clases-dominio.puml} y el código.}\label{tab:dif-clases}\\
+\caption{Cambios en \texttt{clases-dominio.puml} (antes $\rightarrow$ ahora, según el código).}\label{tab:dif-clases}\\
 \toprule
-\textbf{En el diagrama} & \textbf{En el código} \\
+\textbf{Antes en el diagrama} & \textbf{Ahora (el código)} \\
 \midrule
 \endhead
 \bottomrule
 \endfoot
-\texttt{DteFirmado} y \texttt{DteTimbrado::firmar} & No existen. Se firma con \texttt{sii::sign\_dte(\&timbrado.to\_xml()?, signer, cert)}, que devuelve \texttt{Vec<u8>}. \\
+\texttt{DteFirmado} y \texttt{DteTimbrado::firmar} & Eliminados: no existen. Se firma con \texttt{sii::sign\_dte(\&timbrado.to\_xml()?, signer, cert)}, que devuelve \texttt{Vec<u8>}; el diagrama muestra \texttt{sign\_dte} y \texttt{DteTimbrado::to\_xml}. \\
 \texttt{Signer::sign(data, algo)} & \texttt{Signer::sign(\&self, data: \&[u8]) -> Result<Vec<u8>>}; el algoritmo va en \texttt{SignatureOptions}. \\
 \texttt{Certificate::cert\_der()}, \texttt{x509\_certificate\_base64()} & \texttt{Certificate::raw\_der()} y \texttt{public\_key()}. \\
 \texttt{Monto.pesos} & \emph{Newtype} \texttt{Monto(i64)}. \\
 \texttt{Ambiente::sem\_url()}, \texttt{estado\_url()} & \texttt{seed\_url()}, \texttt{token\_url()}, \texttt{upload\_url()}, \texttt{query\_status\_url()}. \\
-\texttt{Caf.rng\_desde}, \texttt{contains\_folio}, \texttt{verify\_sii\_signature} & Campos \texttt{rango\_desde}/\texttt{rango\_hasta}; métodos \texttt{contiene}, \texttt{verificar\_folio}, \texttt{verificar\_firma}, \texttt{parse\_and\_verify}. \\
+\texttt{Caf.rng\_desde}, \texttt{contains\_folio}, \texttt{verify\_sii\_signature} & Campos \texttt{rango\_desde}/\texttt{rango\_hasta}; métodos \texttt{contiene}, \texttt{rango}, \texttt{verificar\_folio}, \texttt{verificar\_firma}, \texttt{parse\_and\_verify}, \texttt{signer}. \\
 \texttt{Ted.dd\_xml}, \texttt{frmt\_base64}, \texttt{to\_xml()} & Campos \texttt{dd: Dd}, \texttt{raw\_dd}, \texttt{frmt}, \texttt{raw\_xml}; métodos \texttt{raw\_ted()}, \texttt{pdf417\_data()}, \texttt{verificar\_firma()}. \\
-\texttt{Dte::timbrar(caf, folio, clock: \&dyn Clock)} & \texttt{timbrar(\&self, \&Caf, u64, \&impl Clock)}. \\
-\texttt{EnvioDte::nuevo(emisor, receptor, amb)}, \texttt{agregar\_dte}, \texttt{firmar(signer)} & \texttt{nuevo(rut\_emisor, rut\_envia, fch\_resol, nro\_resol)}, \texttt{agregar(TipoDte, \&[u8])}, \texttt{firmar(clock, signer, cert, options)}. \\
-\texttt{SiiClient::obtener\_token(signer)}, \texttt{enviar(\&[u8], token)}, \texttt{estado(\&TrackId, token)} & \texttt{obtener\_token(signer, cert)}, \texttt{enviar(\&EnvioDte, \&Token)} (y \texttt{enviar\_raw} para bytes), \texttt{estado(impl Into<TrackId>, \&Token)}. \\
+\texttt{Dte::timbrar(caf, folio, clock: \&dyn Clock)} & \texttt{timbrar(\&self, \&Caf, u64, \&impl Clock)}; \texttt{Dte} tiene campos públicos (\texttt{id}, \texttt{encabezado}, \texttt{detalles}, \texttt{referencias}). \\
+\texttt{EnvioDte::nuevo(emisor, receptor, amb)}, \texttt{agregar\_dte}, \texttt{firmar(signer)} & \texttt{nuevo(rut\_emisor, rut\_envia, fch\_resol, nro\_resol)}, \texttt{agregar(TipoDte, \&[u8])}, \texttt{firmar(clock, signer, cert, options)}, \texttt{with\_signed\_xml}. \\
+\texttt{SiiClient::obtener\_token(signer)}, \texttt{enviar(\&[u8], token)} $\rightarrow$ \texttt{TrackId}, \texttt{estado(\&TrackId, token)} & \texttt{obtener\_token(signer, cert)}, \texttt{enviar(\&EnvioDte, \&Token)} $\rightarrow$ \texttt{ResultadoUpload} (y \texttt{enviar\_boleta}, \texttt{enviar\_raw}), \texttt{estado(impl Into<TrackId>, \&Token)} y \texttt{estado\_con\_rut}. Se agregan \texttt{ResultadoUpload} y \texttt{RechazoUpload} (TASK-FIX-10). \\
 \texttt{DetalleEnvio} (7 campos) & 10 campos: además \texttt{tipo\_docto}, \texttt{num\_atencion} y \texttt{raw\_xml}. \\
 \end{longtable}
 
-Son exactos: \texttt{Rut} (\texttt{number}, \texttt{dv}, \texttt{new}, \texttt{parse},
-\texttt{format\_with\_dots}), \texttt{Monto::from\_pesos}/\texttt{iva\_19}/\texttt{add\_monto}/\texttt{as\_pesos},
-\texttt{TipoDte::requires\_reference}/\texttt{is\_boleta}, \texttt{Caf::parse}/\texttt{sign\_ted},
-\texttt{Ted::pdf417\_data}, \texttt{DteTimbrado::ted\_pdf417\_data}, \texttt{Token::as\_str},
-\texttt{SiiClient::new(ambiente, transport)} y las variantes de \texttt{EstadoEnvio}.
+Los atributos privados de \texttt{Caf} y \texttt{Ted} se muestran por claridad; \texttt{EnvioDte} guarda
+internamente los documentos como bytes XML (\texttt{EnvelopeDoc}, no público). \texttt{EnvioBoleta} es
+análogo a \texttt{EnvioDte} y se indica en una nota.
 
 % =====================================================================
 \clearpage
@@ -331,11 +334,12 @@ sii-sdk describe el estado objetivo.
 
 \subsection{Elementos}
 
-Diagrama de actividad con un inicio, dos decisiones (folio dentro del rango y firma \texttt{FRMA}
-válida), dos salidas de error resaltadas en rosado (\texttt{Error::FolioOutOfRange} y
-\texttt{Error::CafSignature}) y la secuencia de pasos del timbre (\texttt{DD}, \emph{digest},
-\texttt{FRMT}, \texttt{TED}) y de la firma XMLDSig (C14N, \texttt{DigestValue},
-\texttt{SignedInfo}, \texttt{SignatureValue}, \texttt{KeyInfo}).
+Diagrama de actividad con un inicio, tres particiones (carga del CAF, \texttt{Dte::timbrar} y
+\texttt{sign\_dte}), tres decisiones (firma \texttt{FRMA} válida, folio dentro del rango, tipo y RUT del
+CAF coincidentes con al menos una línea), tres salidas de error resaltadas en rosado
+(\texttt{Error::CafSignature}, \texttt{Error::FolioOutOfRange} y \texttt{Error::DteValidation}) y la
+secuencia de pasos del timbre (\texttt{DD}, \emph{digest}, \texttt{FRMT}, \texttt{TED}) y de la firma
+XMLDSig (C14N, \texttt{DigestValue}, \texttt{SignedInfo}, \texttt{SignatureValue}, \texttt{KeyInfo}).
 
 \subsection{Decisiones que refleja}
 
@@ -349,20 +353,22 @@ válida), dos salidas de error resaltadas en rosado (\texttt{Error::FolioOutOfRa
 \subsection{Cómo leerlo}
 
 Se recorre de arriba hacia abajo. En cada rombo, la rama ``sí'' continúa y la rama ``no'' termina en
-un error. La primera mitad (hasta ``Incrustar \texttt{<TED>}'') corresponde a
-\texttt{Dte::timbrar}; la segunda, a \texttt{sign\_dte}.
+un error. La partición ``Carga del CAF'' ocurre una vez, al cargar el CAF; la partición central
+corresponde a \texttt{Dte::timbrar}; la última, a \texttt{sign\_dte}.
 
 \subsection{Correspondencia con el código}
 
 \begin{itemize}
-  \item \texttt{Dte::timbrar} (\texttt{DteTimbrado::new}) verifica el rango del folio, que el tipo y
-        el RUT emisor del CAF coincidan con el DTE y que haya líneas. \textbf{No} verifica la firma
-        \texttt{FRMA}: esa verificación se hace antes, al cargar el CAF, con
-        \texttt{Caf::parse\_and\_verify} o \texttt{Caf::verificar\_firma}. El orden del diagrama es
-        conceptual.
-  \item El ID del documento es \texttt{F\{folio\}T\{tipo\}} (por ejemplo \texttt{F1T33}), no
-        \texttt{DTE-T\{tipo\}F\{folio\}}; puede reemplazarse con \texttt{documento\_id} en los
-        \emph{builders}.
+  \item Corregido en DOCS-02: \texttt{Dte::timbrar} (\texttt{DteTimbrado::new}) verifica el rango del
+        folio, que el tipo y el RUT emisor del CAF coincidan con el DTE y que haya líneas. \textbf{No}
+        verifica la firma \texttt{FRMA}: esa verificación se hace antes, al cargar el CAF, con
+        \texttt{Caf::parse\_and\_verify} o \texttt{Caf::verificar\_firma}; el diagrama la ubica en
+        la partición ``Carga del CAF''.
+  \item Corregido en DOCS-02: el ID del documento es \texttt{F\{folio\}T\{tipo\}} (por ejemplo
+        \texttt{F1T33}), no \texttt{DTE-T\{tipo\}F\{folio\}}; puede reemplazarse con
+        \texttt{documento\_id} en los \emph{builders}.
+  \item El resultado de \texttt{sign\_dte} es el XML firmado (\texttt{Vec<u8>}), no un tipo
+        \texttt{DteFirmado}.
   \item La firma \texttt{<Signature>} se inserta antes de \texttt{</DTE>}, como hija directa de
         \texttt{<DTE>} (\texttt{signature::insert\_signature\_into\_xml}), tal como indica el diagrama.
   \item El \texttt{DD} tiene exactamente los campos listados, con \texttt{RSR} e \texttt{IT1}
@@ -406,19 +412,21 @@ Las flechas continuas son llamadas y las discontinuas, respuestas. Las auto-llam
 \subsection{Correspondencia con el código}
 
 \begin{itemize}
-  \item El punto de entrada es \texttt{SiiClient::obtener\_token(\&dyn Signer, \&dyn Certificate)}
-        (el diagrama omite el certificado).
-  \item Las funciones locales tienen otros nombres: la semilla se lee con
+  \item Corregido en DOCS-02: el punto de entrada es
+        \texttt{SiiClient::obtener\_token(\&dyn Signer, \&dyn Certificate)}; el diagrama ya incluye el
+        certificado.
+  \item Corregido en DOCS-02: las funciones locales usan los nombres reales: la semilla se lee con
         \texttt{Semilla::parse\_xml}; el XML \texttt{<getToken>} se arma y firma en
         \texttt{auth::firmar\_semilla} (invocado por \texttt{Semilla::firmar}) usando
         \texttt{signature::sign\_enveloped} con RSA-SHA1; el token se lee con
         \texttt{Token::parse\_xml}. No existen \texttt{auth::extraer\_semilla},
         \texttt{construir\_xml\_getToken} ni \texttt{extraer\_token}.
   \item El \texttt{Signer} recibe bytes canonicalizados de \texttt{SignedInfo}, no el XML completo
-        con un algoritmo; la canonicalización la hace \texttt{signature}, no el \texttt{Signer}.
+        con un algoritmo; la canonicalización la hace \texttt{signature}, no el \texttt{Signer}
+        (el diagrama lo indica).
   \item La petición de token se envía con \texttt{Content-Type: application/xml; charset=UTF-8}.
-  \item La nota sobre la vigencia de una hora del token no está en el código; el SDK no controla la
-        vigencia y el host debe renovarlo cuando el SII lo rechace.
+  \item Corregido en DOCS-02: se retiró la nota de vigencia de una hora, que no está en el código; el
+        SDK no controla la vigencia y el host debe renovar el token cuando el SII lo rechace.
 \end{itemize}
 
 % =====================================================================
@@ -436,16 +444,19 @@ Las flechas continuas son llamadas y las discontinuas, respuestas. Las auto-llam
 
 \subsection{Elementos}
 
-Participantes: aplicación emisora, \texttt{FacturaAfectaBuilder}, \texttt{Dte}, \texttt{Caf},
-\texttt{Signer}, \texttt{EnvioDte}, \texttt{SiiClient<T>} y el servicio \texttt{DTEUpload} del SII.
-Cuatro fases: construir, timbrar, firmar y enviar.
+Participantes: aplicación emisora, \texttt{FacturaAfectaBuilder}, \texttt{Dte}, \texttt{DteTimbrado},
+\texttt{Caf}, \texttt{sign\_dte}, \texttt{Signer} y \texttt{Certificate}, \texttt{EnvioDte},
+\texttt{SiiClient<T>} y el servicio \texttt{DTEUpload} del SII. Cuatro fases: construir, timbrar,
+firmar y enviar. El envío termina en un bloque \texttt{alt} según el \texttt{STATUS} de la carga.
 
 \subsection{Decisiones que refleja}
 
 \begin{itemize}
   \item Todo lo previo al envío ocurre en memoria; la única llamada de red es la carga.
   \item El sobre se firma por separado de cada DTE: hay una firma por documento y otra por sobre.
-  \item La respuesta exitosa del SII es un \emph{track ID}, que luego se usa para consultar el estado.
+  \item La respuesta exitosa del SII es un \emph{track ID} (\texttt{ResultadoUpload::Recibido}), que
+        luego se usa para consultar el estado; un \texttt{STATUS} distinto de 0 es
+        \texttt{ResultadoUpload::Rechazado}, también un valor de dominio (ADR-04).
 \end{itemize}
 
 \subsection{Cómo leerlo}
@@ -456,22 +467,24 @@ Se lee como la secuencia de autenticación. Los números del ejemplo (folio 101,
 \subsection{Correspondencia con el código}
 
 \begin{itemize}
-  \item \texttt{FacturaAfectaBuilder::new().folio(..).emisor(..).receptor(..).item(..).build()} y
+  \item \texttt{Dte::factura\_afecta().folio(..).emisor(..).receptor(..).item(..).build()} y
         \texttt{Dte::timbrar(\&caf, folio, \&clock)} existen tal como se muestran; el timbre se
-        firma con \texttt{Caf::sign\_ted}.
-  \item La firma del DTE no es \texttt{dte\_timbrado.firmar(signer)}: el código usa
-        \texttt{sign\_dte(\&dte\_timbrado.to\_xml()?, signer, cert)}.
-  \item \texttt{EnvioDte::nuevo} recibe \texttt{(rut\_emisor, rut\_envia, fch\_resol, nro\_resol)};
-        se agrega cada DTE con \texttt{agregar(TipoDte, \&[u8])} y se firma con
-        \texttt{firmar(clock, signer, cert, options)}.
-  \item El envío es \texttt{SiiClient::enviar(\&EnvioDte, \&Token)} (el sobre debe llevar su XML
-        firmado mediante \texttt{with\_signed\_xml}) o \texttt{enviar\_raw} con bytes. La petición
-        es \texttt{multipart/form-data} con los campos \texttt{rutSender}, \texttt{dvSender},
-        \texttt{rutCompany}, \texttt{dvCompany} y \texttt{archivo}, y la cookie
-        \texttt{TOKEN=...}, como muestra el diagrama.
+        firma con \texttt{Caf::sign\_ted}, invocado por \texttt{Ted::new} dentro de
+        \texttt{DteTimbrado::new}.
+  \item Corregido en DOCS-02: la firma del DTE no es \texttt{dte\_timbrado.firmar(signer)}; el
+        diagrama muestra \texttt{DteTimbrado::to\_xml()} y
+        \texttt{sign\_dte(\&xml, signer, cert)}, que devuelve el XML firmado como \texttt{Vec<u8>}.
+  \item Corregido en DOCS-02: \texttt{EnvioDte::nuevo} recibe
+        \texttt{(rut\_emisor, rut\_envia, fch\_resol, nro\_resol)}; se agrega cada DTE con
+        \texttt{agregar(TipoDte, \&[u8])} y se firma con \texttt{firmar(clock, signer, cert, options)};
+        el resultado se adjunta con \texttt{with\_signed\_xml}.
+  \item El envío es \texttt{SiiClient::enviar(\&EnvioDte, \&Token)}: sin XML firmado devuelve
+        \texttt{Err(Error::EnvioSinFirma)} sin hacer la petición. La petición es
+        \texttt{multipart/form-data} con los campos \texttt{rutSender}, \texttt{dvSender},
+        \texttt{rutCompany}, \texttt{dvCompany} y \texttt{archivo}, y la cookie \texttt{TOKEN=...}.
   \item La respuesta \texttt{<RECEPCIONDTE><STATUS>0</STATUS><TRACKID>...} se interpreta en
         \texttt{client::parse\_upload\_response}; un \texttt{STATUS} distinto de 0 es
-        \texttt{Error::Transport}.
+        \texttt{Ok(ResultadoUpload::Rechazado(RechazoUpload))} (TASK-FIX-10, ADR-04).
 \end{itemize}
 
 % =====================================================================
@@ -519,10 +532,10 @@ su \texttt{DetalleEnvio}.
         rechazados $> 0$ es \texttt{Rechazado}, con aceptados $> 0$ es \texttt{Aceptado} y sin
         contadores es \texttt{EnProceso}; \texttt{SOK} es \texttt{Aceptado} y \texttt{RFR} es
         \texttt{Rechazado}.
-  \item \textbf{Diferencia:} el diagrama ubica \texttt{REC} entre los rechazos, pero el código lo
-        clasifica como \texttt{EnProceso} (junto con \texttt{PRD}, \texttt{PDR} y \texttt{-11}).
-        Además, cualquier otro código que empiece por \texttt{R} o por \texttt{-} se clasifica como
-        rechazo.
+  \item Corregido en DOCS-02: el diagrama ubicaba \texttt{REC} entre los rechazos, pero el código lo
+        clasifica como \texttt{EnProceso} (junto con \texttt{PRD}, \texttt{PDR} y \texttt{-11}); ahora
+        coincide. Cualquier otro código que empiece por \texttt{R} o por \texttt{-} se clasifica como
+        rechazo, y los reparos no son un estado aparte (quedan en \texttt{DetalleEnvio.reparos}).
 \end{itemize}
 
 % =====================================================================
@@ -563,8 +576,9 @@ o la llamada que produce la transición. Los estados compuestos muestran su deta
 \begin{itemize}
   \item Borrador = \texttt{Dte} devuelto por un \emph{builder} (ya validado); Timbrado =
         \texttt{DteTimbrado}; Firmado = \texttt{Vec<u8>} devuelto por \texttt{sign\_dte} (no hay un
-        tipo \texttt{DteFirmado} ni un método \texttt{dte\_timbrado.firmar}); Empaquetado = el DTE
-        agregado con \texttt{EnvioDte::agregar} o \texttt{EnvioBoleta::agregar}.
+        tipo \texttt{DteFirmado} ni un método \texttt{dte\_timbrado.firmar}; el diagrama, corregido en
+        DOCS-02, rotula la transición con \texttt{sign\_dte} y lo indica en una nota); Empaquetado =
+        el DTE agregado con \texttt{EnvioDte::agregar} o \texttt{EnvioBoleta::agregar}.
   \item Los estados posteriores al envío (aceptado, rechazado) son del sobre completo
         (\texttt{EstadoEnvio}); el SDK no lleva estado por documento ni persiste estados: lo hace el
         host.
@@ -589,61 +603,62 @@ o la llamada que produce la transición. Los estados compuestos muestran su deta
 \subsection{Elementos}
 
 Estados: Empaquetado, Firmado, Transmitido (con RecepcionSII, RechazoInicial y Encolado),
-EnProceso (con las etapas de validación de esquema, carátula, firmas y DTE), Aceptado,
-AceptadoConReparos y Rechazado.
+EnProceso (con un único subestado RevisionSII que resume la revisión interna del SII), Aceptado y
+Rechazado. Las notas indican el error \texttt{EnvioSinFirma}, la naturaleza de valor del rechazo de la
+carga y que los reparos son un dato de \texttt{DetalleEnvio}.
 
 \subsection{Decisiones que refleja}
 
 \begin{itemize}
-  \item Hay dos momentos de rechazo: inmediato, al recibir la carga (\texttt{STATUS} distinto de 0),
-        y diferido, tras la revisión del SII.
-  \item El estado en proceso se repite mientras el SII revisa.
+  \item Hay dos momentos de rechazo: inmediato, al recibir la carga (\texttt{STATUS} distinto de 0,
+        \texttt{ResultadoUpload::Rechazado}), y diferido, tras la revisión del SII
+        (\texttt{EstadoEnvio::Rechazado}). Ambos son valores de dominio (ADR-04).
+  \item El estado en proceso se repite mientras el SII revisa; las consultas las hace el host.
 \end{itemize}
 
 \subsection{Cómo leerlo}
 
-Igual que el diagrama anterior. El bucle sobre EnProceso indica consultas repetidas. Los
-subestados de EnProceso describen la revisión que hace el SII, no código del SDK.
+Igual que el diagrama anterior. El bucle sobre EnProceso indica consultas repetidas del host. El
+subestado de EnProceso describe la revisión que hace el SII, no código del SDK.
 
 \subsection{Correspondencia con el código}
 
 \begin{itemize}
   \item Empaquetado y Firmado corresponden a \texttt{EnvioDte}/\texttt{EnvioBoleta} y a
         \texttt{firmar(clock, signer, cert, options)}, que firma \texttt{SetDTE ID="SetDoc"}.
-  \item El rechazo inicial existe, pero el código lo devuelve como \texttt{Err(Error::Transport)}
-        desde \texttt{SiiClient::enviar}, no como un estado.
-  \item \textbf{Diferencias:} el SDK no implementa la consulta periódica ni la espera exponencial
-        (cada llamada a \texttt{estado} es una consulta; el bucle es responsabilidad del host); y no
-        existe un estado \texttt{AceptadoConReparos}: un envío con reparos se clasifica como
+  \item El rechazo inicial es el valor \texttt{Ok(ResultadoUpload::Rechazado)} que devuelve
+        \texttt{SiiClient::enviar} (TASK-FIX-10); no hay \emph{Track ID} y por tanto no hay
+        consulta posterior. Un sobre sin firma nunca se envía (\texttt{Error::EnvioSinFirma}).
+  \item Corregido en DOCS-02: el SDK no implementa la consulta periódica ni la espera exponencial
+        (cada llamada a \texttt{estado} es una consulta; el bucle es responsabilidad del host), y
+        se retiró el estado \texttt{AceptadoConReparos}: un envío con reparos se clasifica como
         \texttt{Aceptado} y la cantidad queda en \texttt{DetalleEnvio.reparos}.
 \end{itemize}
 
 % =====================================================================
 \clearpage
-\section{Resumen de diferencias para corregir}
+\section{Correcciones aplicadas en DOCS-02}
 \label{sec:resumen-diferencias}
 
-Las diferencias entre los diagramas y el código no afectan el funcionamiento del SDK, pero pueden
-confundir a quien integre siguiendo los diagramas. Se recomienda una tarea posterior que ajuste los
-\texttt{.puml} (y \texttt{.ai-context/public-api.md}) a la API real o que decida implementar la API
-objetivo.
+Los diagramas se corrigieron para seguir la API implementada, de modo que ya no confundan a quien
+integre siguiendo las figuras. \texttt{.ai-context/public-api.md} se reescribió con las mismas firmas.
 
 \begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}p{9.8cm}@{}}
-\caption{Diferencias por diagrama.}\label{tab:resumen-dif}\\
+\caption{Correcciones por diagrama.}\label{tab:resumen-dif}\\
 \toprule
-\textbf{Diagrama} & \textbf{Ajuste sugerido} \\
+\textbf{Diagrama} & \textbf{Corrección aplicada} \\
 \midrule
 \endhead
 \bottomrule
 \endfoot
-\texttt{clases-dominio} & Quitar \texttt{DteFirmado}; corregir firmas de \texttt{Signer}, \texttt{Certificate}, \texttt{Caf}, \texttt{Ted}, \texttt{Ambiente}, \texttt{EnvioDte}, \texttt{SiiClient}; completar \texttt{DetalleEnvio} (tabla~\ref{tab:dif-clases}). \\
-\texttt{componentes} & Indicar que \texttt{http} es parte de \texttt{transport.rs} y \texttt{pkcs12} es \texttt{cert\_loader.rs}; la relación \texttt{signature}--\texttt{dte} es por bytes. \\
-\texttt{flujo-timbraje-firma} & Mover la verificación de \texttt{FRMA} a la carga del CAF; corregir el ID a \texttt{F\{folio\}T\{tipo\}}. \\
-\texttt{secuencia-autenticacion} & Usar \texttt{obtener\_token(signer, cert)}, \texttt{Semilla::parse\_xml}, \texttt{firmar\_semilla}, \texttt{Token::parse\_xml}; aclarar que la vigencia del token no la controla el SDK. \\
-\texttt{secuencia-emision-envio} & Reemplazar \texttt{dte\_timbrado.firmar} por \texttt{sign\_dte}; corregir \texttt{EnvioDte::nuevo}, \texttt{agregar} y \texttt{firmar}. \\
-\texttt{secuencia-consulta-estado} & Mover \texttt{REC} a ``en proceso''. \\
-\texttt{estados-dte} & Representar ``Firmado'' como bytes firmados. \\
-\texttt{estados-envio} & Quitar \texttt{AceptadoConReparos} (o marcarlo como dato de \texttt{DetalleEnvio}); indicar que el bucle de consultas lo hace el host y que el rechazo inicial es un \texttt{Err}. \\
+\texttt{clases-dominio} & Se quitó \texttt{DteFirmado}; se corrigieron \texttt{Signer}, \texttt{Certificate}, \texttt{Caf}, \texttt{Ted}, \texttt{Ambiente}, \texttt{EnvioDte}, \texttt{SiiClient}; se completó \texttt{DetalleEnvio}; se agregaron \texttt{SignatureOptions}, \texttt{sign\_dte}, \texttt{ResultadoUpload} y \texttt{RechazoUpload} (tabla~\ref{tab:dif-clases}). \\
+\texttt{componentes} & \texttt{http} y \texttt{pkcs12} se rotulan con su archivo (\texttt{transport.rs}, \texttt{cert\_loader.rs}); se quitó \texttt{CafKey}, que no existe; la relación \texttt{signature}--\texttt{dte} es por bytes. \\
+\texttt{flujo-timbraje-firma} & La verificación de \texttt{FRMA} pasa a la carga del CAF; se agregó la verificación de tipo, RUT y líneas (\texttt{Error::DteValidation}); el ID es \texttt{F\{folio\}T\{tipo\}}; el resultado es el XML firmado. \\
+\texttt{secuencia-autenticacion} & \texttt{obtener\_token(signer, cert)}, \texttt{Semilla::parse\_xml}, \texttt{firmar\_semilla}, \texttt{Token::parse\_xml}; se retiró la vigencia de una hora del token. \\
+\texttt{secuencia-emision-envio} & \texttt{sign\_dte} en lugar de \texttt{dte\_timbrado.firmar}; \texttt{EnvioDte::nuevo}, \texttt{agregar}, \texttt{firmar} y \texttt{with\_signed\_xml} reales; el envío devuelve \texttt{ResultadoUpload} (\texttt{Recibido}/\texttt{Rechazado}) y no envía sobres sin firma. \\
+\texttt{secuencia-consulta-estado} & \texttt{REC} pasa a ``en proceso''; se detallan los códigos de cada rama y que los reparos van en \texttt{DetalleEnvio}. \\
+\texttt{estados-dte} & ``Firmado'' son los bytes devueltos por \texttt{sign\_dte}; las transiciones citan la API real. \\
+\texttt{estados-envio} & Se quitó \texttt{AceptadoConReparos}; el bucle de consultas es del host; el rechazo inicial es \texttt{ResultadoUpload::Rechazado}. \\
 \texttt{contexto}, \texttt{ecosistema} & Sin cambios; opcionalmente agregar \texttt{f29-iva} como consumidor planificado. \\
 \end{longtable}
 
@@ -671,7 +686,7 @@ objetivo.
   \item \texttt{docs/diagramas/fuentes/}: fuentes PlantUML de cada diagrama.
   \item \texttt{docs/plantilla/estilo.puml}: estilo común.
   \item \texttt{.ai-context/docs-standard.md}: estándar de documentación del ecosistema.
-  \item \texttt{.ai-context/architecture.md} y \texttt{.ai-context/public-api.md}: arquitectura y API objetivo.
+  \item \texttt{.ai-context/architecture.md} y \texttt{.ai-context/public-api.md}: arquitectura y API pública implementada.
   \item Informe técnico de sii-sdk (\texttt{docs/informes/informe-tecnico/}).
 \end{itemize}
 

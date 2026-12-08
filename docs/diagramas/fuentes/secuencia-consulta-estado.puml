@@ -12,7 +12,7 @@ activate client
 
 client -> trans : send(POST /DTEWS/QueryEstUp.jws, soap_envelope)
 activate trans
-note right of trans : Envía envelope SOAP con método getEstUp\nconteniendo RutEmisor, DvEmisor, TrackId y Token
+note right of trans : Envía envelope SOAP con método getEstUp\nconteniendo Rut, Dv, TrackId y Token
 
 trans -> sii : HTTP POST /DTEWS/QueryEstUp.jws
 activate sii
@@ -24,12 +24,14 @@ deactivate trans
 client -> client : Desescapar <getEstUpReturn> XML interno
 client -> client : client::classify_estado(xml_interno)
 
-alt Estado Aceptado (ESTADO = "EPR" con rechazados = 0, o "SOK")
+alt Aceptado\n(EPR con aceptados > 0 y rechazados = 0; o SOK, CRT, FOK, 0, 00)
   client --> app : Ok(EstadoEnvio::Aceptado(DetalleEnvio))
-else Estado Rechazado (ESTADO = "REC" o "RFR" o rechazados > 0)
+  note right of client : Los reparos no son un estado aparte:\nquedan en DetalleEnvio.reparos
+else Rechazado\n(EPR con rechazados > 0; RCT, RFR, RSC, RCH; otro código que\nempiece con "R" o "-"; o rechazados > 0)
   note right of client : ADR-04: El rechazo del SII es un valor\nde dominio, no un Error::Transport
   client --> app : Ok(EstadoEnvio::Rechazado(DetalleEnvio))
-else Estado En Proceso (ESTADO = "EPR" en revisión / en cola)
+else En proceso\n(EPR sin contadores; REC, PRD, PDR, -11)
+  note right of client : REC se clasifica en proceso, no como rechazo.\nEl SDK no reintenta: la consulta periódica es del host.
   client --> app : Ok(EstadoEnvio::EnProceso(DetalleEnvio))
 end
 deactivate client
