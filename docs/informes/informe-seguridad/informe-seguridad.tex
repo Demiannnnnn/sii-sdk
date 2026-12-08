@@ -17,6 +17,7 @@
 
 \begin{controlversiones}
   \cvfila{1.0}{2026-12-07}{raysac}{Versión inicial (TASK-HDOC-03): activos, superficies, modelo STRIDE, controles con referencia a constraints.md y al código, gestión de secretos, respuesta a incidentes y brechas.}
+  \cvfila{1.1}{2026-12-07}{raysac}{Corrección de cifras de pruebas con una ejecución real (HDOC-04).}
 \end{controlversiones}
 \clearpage
 
@@ -152,7 +153,7 @@ Elevación de privilegios & El simulador expuesto en la red acepta envíos & \te
 \end{itemize}
 
 \subsection{Pruebas sin red ni secretos reales}
-152 pruebas (\texttt{\#[test]}) en tres crates, sin red real: \texttt{MemoryTransport} y el simulador
+151 pruebas (\texttt{\#[test]}) y 14 ejemplos de documentación en tres crates, sin red real: \texttt{MemoryTransport} y el simulador
 \texttt{sii-sim} reemplazan al SII (\texttt{QA-01}). Las llaves se generan en cada prueba.
 
 % =====================================================================
