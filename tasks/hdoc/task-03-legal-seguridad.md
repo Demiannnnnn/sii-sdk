@@ -60,7 +60,7 @@ Repositorio: `sii-sdk` (tipo: lib; API HTTP: no; interfaz de usuario: no).
   `SII_CERT_PASSWORD` (`commands/cert.rs`), `Ambiente` sin default, timeout de 30 s (`transport.rs`),
   `SimError::NonLoopbackAddress`, `.gitignore`, lints `forbid/deny` del workspace, 152 `#[test]` (128/19/5).
 - **Hallazgos para tareas futuras:** sin `cargo audit`/`cargo deny`/`gitleaks` en CI; `rsa 0.9.10` con aviso
-  RUSTSEC-2023-0071 por confirmar; `SEC-04` citado en `codes.rs` pero ausente de `constraints.md`; feature `tracing`
+  RUSTSEC-2023-0071 por confirmar; `SEC-04` citado en `codes.rs` y ausente de `constraints.md` (agregado en esta rama); feature `tracing`
   vacía; sin `SECURITY.md`; Res. 80/2014 y 74/2020 citadas en el README sin verificar.
 - `bash docs/build-docs.sh` → 4 generados; `--check` OK. PDF: informe-legal 10 páginas, informe-seguridad 8
   (revisadas portada y páginas interiores). PDF/DOCX no versionados (DOCOPS-01).

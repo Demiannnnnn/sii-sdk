@@ -28,6 +28,7 @@ Reglas duras con ID. Una tarea las referencia; una revisión las verifica. Viola
 - **SEC-01** NUNCA se versiona un certificado real, CAF real o llave privada real. Los tests autogeneran llaves RSA de prueba (ADR-05).
 - **SEC-02** Ni la llave privada del CAF ni la del certificado se escriben en logs, trazas, mensajes de error ni `Debug`. `Debug` de tipos con secreto los redacta.
 - **SEC-03** Los secretos reales (en la CLI) se leen de variable de entorno o archivo indicado por el usuario, nunca hardcodeados.
+- **SEC-04** `Ambiente` no tiene valor por defecto: el integrador elige siempre `Certificacion` o `Produccion` (ADR-07); ningún camino de código asume producción.
 
 ## Licencias y calidad
 
