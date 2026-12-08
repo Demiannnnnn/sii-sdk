@@ -1,0 +1,39 @@
+# cargo-deny configuration for sii-sdk (TASK-SEC-01)
+# Run: cargo deny --all-features --locked check advisories licenses bans sources
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+unmaintained = "workspace"
+ignore = [
+    { id = "RUSTSEC-2023-0071", reason = "Marvin timing side-channel affects RSA PKCS#1 v1.5 decryption/padding oracles; sii-sdk only performs local PKCS#1 v1.5 signing (TED/FRMT, XMLDSig) and public-key verification in the issuer environment, with no remote decryption oracle. Tracked in docs/informes/informe-seguridad/." },
+]
+
+[licenses]
+version = 2
+# Permissive licenses compatible with this project's dual license (MIT OR Apache-2.0)
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

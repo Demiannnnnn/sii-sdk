@@ -1,0 +1,3 @@
+# Synthetic 1024-bit RSA test CAF fixture generated in TASK-CAF-01 (ADR-05, SEC-01).
+# Explicitly marked as fictitious in the fixture header; never used for real SII documents.
+ef0fb40f7c8beec3a9863c5478c5ee7602c6c2b6:crates/sii/tests/fixtures/caf-33.xml:private-key:9
