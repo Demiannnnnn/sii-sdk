@@ -3,7 +3,7 @@
 | Atributo | Detalle |
 |:--|:--|
 | **ID** | `HDOC-03` |
-| **Estado** | ⬜ pendiente |
+| **Estado** | ✅ (2026-12-07, Claude; cuota de agy agotada) |
 | **Depende de** | HDOC-01 |
 | **Rama** | `dev/hdoc-03` |
 | **Prioridad** | P1 |
@@ -49,4 +49,18 @@ Repositorio: `sii-sdk` (tipo: lib; API HTTP: no; interfaz de usuario: no).
 
 ## Reporte
 
-_(lo completa agy)_
+- `docs/informes/informe-legal/informe-legal.tex`: rol jurídico del SDK (herramienta del integrador; sans-IO como
+  límite), DL 825 (arts. 14, 52–54; Leyes 19.888, 20.727, 21.210), Res. Ex. SII 45/2003, libros IECV, Ley 19.983
+  (no implementada), Código Tributario, Ley 19.799, Leyes 19.628/21.719 (vigencia desde diciembre de 2026, a
+  confirmar), Ley 21.663, licencias (LEG-01). Matriz de cumplimiento de 14 filas y 6 brechas. Aviso legal estándar.
+- `docs/informes/informe-seguridad/informe-seguridad.tex`: activos (llaves de CAF y certificado, contraseña PKCS#12,
+  token, DTE, llave pública del SII), superficies, STRIDE con 11 amenazas y su control (ID + archivo + prueba),
+  controles de código/cripto/secretos/pruebas, auditoría, respuesta a incidentes y 8 brechas.
+- Todo verificado en el código: `Debug` redactado (`caf.rs`, `cert_loader.rs`, `auth.rs` con `[REDACTED]`),
+  `SII_CERT_PASSWORD` (`commands/cert.rs`), `Ambiente` sin default, timeout de 30 s (`transport.rs`),
+  `SimError::NonLoopbackAddress`, `.gitignore`, lints `forbid/deny` del workspace, 152 `#[test]` (128/19/5).
+- **Hallazgos para tareas futuras:** sin `cargo audit`/`cargo deny`/`gitleaks` en CI; `rsa 0.9.10` con aviso
+  RUSTSEC-2023-0071 por confirmar; `SEC-04` citado en `codes.rs` pero ausente de `constraints.md`; feature `tracing`
+  vacía; sin `SECURITY.md`; Res. 80/2014 y 74/2020 citadas en el README sin verificar.
+- `bash docs/build-docs.sh` → 4 generados; `--check` OK. PDF: informe-legal 10 páginas, informe-seguridad 8
+  (revisadas portada y páginas interiores). PDF/DOCX no versionados (DOCOPS-01).
