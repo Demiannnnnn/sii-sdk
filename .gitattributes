@@ -1,0 +1,4 @@
+# Fixtures del SII: se comparan byte a byte (TED-01, DTE-01, SIG-01). Sin conversión de fin de línea en
+# ningún sistema; en Windows, core.autocrlf los pasaba a CRLF y rompía las firmas (FIX-11).
+crates/*/tests/fixtures/** -text
+tests/fixtures/** -text
