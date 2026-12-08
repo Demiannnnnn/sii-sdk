@@ -1,41 +1,23 @@
 @startuml ecosistema
 !include ../../plantilla/estilo.puml
-title Integración de sii-sdk en el ecosistema raysac
+title sii-sdk y sus vecinos directos en el ecosistema raysac
+left to right direction
 
-package "Back-Office PyMEs Chile (ecosistema raysac)" {
-  rectangle "raysac-enterprise-web\n[portal web & hub central]\nPanel consolidado de administración y operaciones" as hub
+rectangle "sii-sdk\n[SDK DTE del SII, Rust]\n**este repositorio**" as sii #E8F0FE
+rectangle "f29-iva\n[libros de IVA y propuesta F29]" as f29 <<planificado>>
+rectangle "gestion-comercial\n[ventas, DTE, caja, inventario]" as gc <<planificado>>
 
-  rectangle "gestion-comercial\n[sistema de facturación electrónica]\nGestión de ventas, clientes, compras y emisión DTE" as facturacion
+gc ..> sii : emisión de DTE (SII-01)
+f29 ..> sii : tipos DTE e IECV
 
-  rectangle "sistema-remuneraciones\n[cálculo de sueldos y RRHH]\nLiquidaciones, contratos y libros de remuneraciones" as remuneraciones
+note bottom of sii
+  Solo este producto y sus vecinos directos.
+  Mapa completo y vigente (uno solo) en ecosistema-arquitectura:
+  docs/diagramas/fuentes/contenedores.puml
+  Contratos: contratos/ de ese repo (ADR-0008).
+end note
 
-  rectangle "blindmetrics\n[control de asistencia y telemetría]\nMarcación laboral (Res. Ex. DT N°38) e IoT" as blindmetrics
-
-  package "Bibliotecas de integración (SDKs)" {
-    rectangle "sii-sdk\n[Rust DTE & SII SDK]\nLibrería sans-IO, CLI y simulador DTE" as sii_sdk #LightYellow
-
-    rectangle "transbank-SDK\n[Rust POS & Webpay SDK]\nLibrería de cobro integrado POS y pasarelas" as transbank_sdk
-
-    rectangle "previred-cotizaciones\n[integración previsional]\nGeneración de archivos de cotizaciones" as previred <<planificado>>
-  }
-}
-
-cloud "Servicios Externos del Estado y Pasarelas" {
-  rectangle "SII (Servicio de Impuestos Internos)\nWeb Services DTE / Boleta" as ext_sii
-  rectangle "Transbank / TBK POS\nRed de adquirencia y pagos" as ext_tbk
-  rectangle "Dirección del Trabajo (DT)\nPortal Mi DT / Inspección" as ext_dt
-}
-
-hub --> facturacion : Enlaza y supervisa
-hub --> remuneraciones : Enlaza y supervisa
-hub --> blindmetrics : Visualiza métricas de asistencia
-
-facturacion --> sii_sdk : Consume para emisión, timbrado, firma y envío DTE
-facturacion --> transbank_sdk : Consume para cobro presencial POS y vouchers
-
-remuneraciones ..> previred : Generará nóminas previsionales (planificado)
-blindmetrics --> ext_dt : Reporta asistencia y descansos laborales
-
-sii_sdk --> ext_sii : Intercambio de XMLDSig, sobres DTE y consultas
-transbank_sdk --> ext_tbk : Comunicación serie / TCP con terminales POS
+legend bottom
+  Flecha continua: en uso. Punteada / atenuado (<<planificado>>): previsto en tareas, aún no existe.
+endlegend
 @enduml

@@ -367,7 +367,7 @@ fn test_enviar_unsigned_envelope_sends_nothing() -> TestResult {
         client.enviar_raw(rut_envia, rut_emisor, b"<xml></xml>", &token),
         Err(Error::EnvioSinFirma)
     );
-    assert!(client.transport().requests().is_empty());
+    assert_eq!(client.transport().requests(), [] as [sii::Request; 0]);
     Ok(())
 }
 

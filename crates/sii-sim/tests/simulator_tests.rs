@@ -283,7 +283,7 @@ fn test_scenario_upload_rechazado() -> TestResult {
             glosa: "Envio Rechazado por Error en Caratula".to_string(),
         })
     );
-    assert!(sim.uploads().is_empty());
+    assert_eq!(sim.uploads(), [] as [sii_sim::SimulatedUpload; 0]);
 
     Ok(())
 }
