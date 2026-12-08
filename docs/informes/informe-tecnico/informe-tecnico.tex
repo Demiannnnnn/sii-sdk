@@ -1215,7 +1215,8 @@ sii envio estado <TRACK_ID> --rut-emisor 76.086.428-5 --cert cert.p12 \
 \texttt{DteValidation} & Regla de negocio incumplida (líneas, referencias, totales, tipo de sobre, CAF de otro tipo o emisor). El mensaje indica la regla. \\
 \texttt{Signature} / \texttt{Crypto} & Certificado o llave inválidos; algoritmo no soportado. \\
 \texttt{Auth} & Semilla vacía o token rechazado por el SII (p. ej. \texttt{ESTADO 11}, escenario \texttt{token\_invalido}). \\
-\texttt{Transport} & Falla de red, o carga rechazada por el SII (\texttt{STATUS} distinto de 0, p. ej. 5 = token no autenticado en el simulador). \\
+\texttt{EnvioSinFirma} & El sobre carece de firma XMLDSig \emph{enveloped} en su raíz (\texttt{enviar}, \texttt{enviar\_boleta} o \texttt{enviar\_raw}); firmar el sobre (p. ej. \texttt{EnvioDte::firmar}) y adjuntarlo con \texttt{with\_signed\_xml} antes de enviarlo (FIX-10). \\
+\texttt{Transport} & Falla de red o transporte HTTP (conexión, TLS, \emph{timeout}, estado HTTP de error); un rechazo de carga del SII (\texttt{STATUS} distinto de 0) no es \texttt{Error::Transport}, sino \texttt{Ok(ResultadoUpload::Rechazado(RechazoUpload))} (ADR-04, FIX-10). \\
 \texttt{Xml} & Respuesta del SII sin los elementos esperados. \\
 \end{longtable}
 
