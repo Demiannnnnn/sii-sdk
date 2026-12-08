@@ -3,7 +3,7 @@
 | Atributo | Detalle |
 |:--|:--|
 | **ID** | `HDOC-04` |
-| **Estado** | ⬜ pendiente |
+| **Estado** | ✅ (2026-12-07, Claude; cuota de agy agotada) |
 | **Depende de** | HDOC-01 |
 | **Rama** | `dev/hdoc-04` |
 | **Prioridad** | P1 |
@@ -35,10 +35,25 @@ Repositorio: `sii-sdk` (tipo: lib; API HTTP: no; interfaz de usuario: no).
 
 ## 4. Criterios de aceptación
 
-- [ ] Documentos compilados en PDF y DOCX (localmente) y enlazados desde la tabla Documentación del README a `releases/download/docs-latest/`.
-- [ ] `docs/build-docs.sh --check` pasa; verificación de AGENTS.md sin regresiones.
-- [ ] Reporte con la salida real de los comandos y la lista de archivos generados (con número de páginas de cada PDF).
+- [x] Documentos compilados en PDF y DOCX (localmente) y enlazados desde la tabla Documentación del README a `releases/download/docs-latest/`.
+- [x] `docs/build-docs.sh --check` pasa; verificación de AGENTS.md sin regresiones.
+- [x] Reporte con la salida real de los comandos y la lista de archivos generados (con número de páginas de cada PDF).
 
 ## Reporte
 
-_(lo completa agy)_
+- `docs/informes/guia-integracion/` (9 páginas): crates, instalación (git; crates.io la publica el dueño),
+  features, conceptos (ADR-02/04/07, SEC-04), flujo, **ejemplo completo compilado** contra `crates/sii`
+  (features `http`+`pkcs12`, proyecto aparte en el scratchpad, `cargo build` sin errores ni avisos), simulador
+  en memoria y HTTP, CLI, tabla de las 15 variantes de `sii::Error`, versionado y publicación.
+- `docs/informes/informe-pruebas/` (7 páginas): estrategia, resultados reales por suite, cobertura por módulo
+  (conteo de pruebas; sin herramienta de líneas), casos críticos con nombres de prueba, CI y brechas.
+- `cargo test --workspace --all-features --no-fail-fast` (macOS): **165 pasan** (sii 47+81 + 13 doc-tests;
+  sii-sim 3+13+2 + 1 doc-test; sii-cli 4+1). En la primera corrida local `cli_tests` falló 0/4 con `NotFound`
+  porque se reutilizó un binario compilado en el checkout temporal de `integrate.sh` (target compartido; ruta
+  `CARGO_MANIFEST_DIR` de `/private/tmp/v-*`). Recompilado con `-p sii-cli`: 4/4. El gate contó 165.
+- `bash docs/build-docs.sh` → 4 generados; `--check` OK. PDF/DOCX no versionados (DOCOPS-01). Revisadas
+  portada y páginas interiores.
+- **Hallazgos → tareas nuevas:** CI Windows rojo desde 2026-12-04 por fixtures a CRLF → **FIX-11**
+  (`.gitattributes`); sin cobertura ni mutación → **QA-01**; brechas de HDOC-03 (audit/deny/gitleaks,
+  RUSTSEC-2023-0071, `SECURITY.md`, feature `tracing` vacía) → **SEC-01**.
+- README §9: el ejemplo de envío usaba `obtener_token(signer)` (un argumento); corregido a `(signer, cert)`.

@@ -1,0 +1,180 @@
+% informe-pruebas.tex — Informe de pruebas de sii-sdk (TASK-HDOC-04).
+% Compilar con docs/build-docs.sh (tectonic -> PDF, pandoc -> DOCX).
+% Cifras de una ejecución real: cargo test --workspace --all-features --no-fail-fast (2026-12-07, macOS, rama develop-AGENTS).
+\documentclass{../../plantilla/raysac-informe}
+
+\producto{sii-sdk}
+\titulo{Informe de pruebas}
+\titulocorto{Informe de pruebas}
+\version{0.1.0}
+\fecha{2026-12-07}
+\clasificacion{Público}
+\autor{raysac}
+
+\begin{document}
+
+\portada
+
+\begin{controlversiones}
+  \cvfila{1.0}{2026-12-07}{raysac}{Versión inicial (TASK-HDOC-04): estrategia, suites, cobertura por módulo, casos críticos, CI y resultados reales.}
+\end{controlversiones}
+\clearpage
+
+\preliminares
+
+\setlength{\emergencystretch}{3em}
+
+% =====================================================================
+\section{Resumen}
+
+\begin{itemize}
+  \item \textbf{165 pruebas pasan}: 151 \texttt{\#[test]} y 14 ejemplos de documentación (\emph{doc-tests}).
+  \item Todas son deterministas y corren sin red externa, sin certificado real y sin folios reales: transporte en
+        memoria o simulador en \texttt{127.0.0.1}, reloj inyectado (\texttt{ManualClock}) y fixtures del repositorio.
+  \item El CI corre en Ubuntu, macOS y Windows. Windows estaba en rojo desde el 2026-12-04 por fixtures convertidos
+        a CRLF; lo corrige FIX-11 (\texttt{.gitattributes}).
+  \item No hay medición de cobertura de líneas ni pruebas de mutación todavía (\S\ref{sec:brechas}).
+\end{itemize}
+
+% =====================================================================
+\section{Estrategia}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{11.0cm}@{}}
+\toprule
+\textbf{Nivel} & \textbf{Qué cubre} \\
+\midrule
+\endhead
+Unitarias & Dentro de cada módulo (\texttt{\#[cfg(test)]}): RUT, montos, códigos, CAF, TED, firma, transporte y cliente. \\
+Propiedades & \texttt{proptest}: módulo 11 del RUT para todo cuerpo de 1 a 99.999.999, rechazo de dígitos verificadores incorrectos y rangos de folios del CAF. \\
+Contra fixtures & Comparación byte a byte con XML de referencia (\texttt{crates/sii/tests/fixtures/}: DTE 33, 34, 39, 41, 52, 56 y 61, CAF, TED, libro de ventas, respuestas de semilla y token). \\
+Integración & Flujo semilla $\rightarrow$ token $\rightarrow$ subida $\rightarrow$ estado contra el simulador, en memoria y por HTTP. \\
+CLI & El binario \texttt{sii} de punta a punta: \texttt{dte build}, \texttt{timbrar}, \texttt{firmar}, \texttt{envio enviar}/\texttt{estado} y \texttt{libro build}. \\
+Documentación & Los ejemplos de la documentación de los crates se compilan y ejecutan. \\
+\bottomrule
+\end{longtable}
+
+% =====================================================================
+\section{Resultados de la ejecución}
+
+Comando: \texttt{cargo test --workspace --all-features --no-fail-fast} (macOS, 2026-12-07).
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.0cm}>{\raggedright\arraybackslash}p{5.2cm}r>{\raggedright\arraybackslash}p{4.6cm}@{}}
+\caption{Resultados por suite.}\label{tab:suites}\\
+\toprule
+\textbf{Crate} & \textbf{Suite} & \textbf{Pasan} & \textbf{Contenido} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Crate} & \textbf{Suite} & \textbf{Pasan} & \textbf{Contenido} \\
+\midrule
+\endhead
+\texttt{sii} & unitarias (\texttt{src/}) & 47 & tipos, códigos, CAF, TED, firma, transporte, cliente \\
+\texttt{sii} & \texttt{tests/auth.rs} & 9 & semilla, firma de semilla, token \\
+\texttt{sii} & \texttt{tests/caf.rs} & 6 & lectura y firma del CAF \\
+\texttt{sii} & \texttt{tests/cert\_loader.rs} & 5 & PKCS\#12/PEM, redacción en \texttt{Debug} \\
+\texttt{sii} & \texttt{tests/client\_transport.rs} & 7 & cliente con transporte en memoria \\
+\texttt{sii} & \texttt{tests/dte\_model.rs} & 19 & \emph{builders} y totales por tipo de DTE \\
+\texttt{sii} & \texttt{tests/envio.rs} & 6 & sobres \texttt{EnvioDTE}/\texttt{EnvioBOLETA} \\
+\texttt{sii} & \texttt{tests/libro.rs} & 8 & libros IECV \\
+\texttt{sii} & \texttt{tests/signature.rs} & 8 & XMLDSig y manipulación \\
+\texttt{sii} & \texttt{tests/ted.rs} & 12 & timbre contra fixtures \\
+\texttt{sii} & \texttt{tests/smoke.rs} & 1 & API pública visible \\
+\texttt{sii} & \emph{doc-tests} & 13 & ejemplos de la documentación \\
+\texttt{sii-sim} & unitarias & 3 & escenarios \\
+\texttt{sii-sim} & \texttt{tests/simulator\_tests.rs} & 13 & flujo completo, HTTP, \emph{loopback} \\
+\texttt{sii-sim} & \texttt{tests/smoke.rs} & 2 & arranque \\
+\texttt{sii-sim} & \emph{doc-tests} & 1 & ejemplo \\
+\texttt{sii-cli} & \texttt{tests/cli\_tests.rs} & 4 & binario de punta a punta \\
+\texttt{sii-cli} & \texttt{tests/smoke.rs} & 1 & \texttt{--help} \\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{Total}} & \textbf{165} & 0 fallan, 0 ignoradas \\
+\bottomrule
+\end{longtable}
+
+\textbf{Nota sobre \texttt{cli\_tests}.} En la primera corrida local las 4 pruebas fallaron con
+\texttt{NotFound}. Se reutilizó un binario de prueba compilado en un checkout temporal de la verificación de
+integración (el directorio \texttt{target} es compartido), cuya ruta de fixtures ya no existía. Recompilado
+(\texttt{cargo test -p sii-cli}) pasan 4 de 4, igual que en la verificación de integración (165 pruebas). No es
+un defecto del producto.
+
+% =====================================================================
+\section{Cobertura por módulo}
+
+Sin herramienta de cobertura de líneas en el repositorio; la tabla cuenta las pruebas que ejercitan cada módulo.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.6cm}r>{\raggedright\arraybackslash}p{9.6cm}@{}}
+\toprule
+\textbf{Módulo} & \textbf{Pruebas} & \textbf{Dónde} \\
+\midrule
+\endhead
+\texttt{types} & 8 & RUT, montos, IVA (2 de ellas con \texttt{proptest}) \\
+\texttt{codes} & 6 & tipos de DTE y ambientes \\
+\texttt{caf} & 16 & 10 unitarias (1 con \texttt{proptest}) y \texttt{tests/caf.rs} \\
+\texttt{ted} & 17 & 5 unitarias y \texttt{tests/ted.rs} \\
+\texttt{signature} & 14 & 6 unitarias y \texttt{tests/signature.rs} \\
+\texttt{dte} & 19 & \texttt{tests/dte\_model.rs} \\
+\texttt{envio} & 6 & \texttt{tests/envio.rs} \\
+\texttt{libro} & 8 & \texttt{tests/libro.rs} \\
+\texttt{auth} & 9 & \texttt{tests/auth.rs} \\
+\texttt{cert\_loader} & 5 & \texttt{tests/cert\_loader.rs} \\
+\texttt{client}, \texttt{transport} & 32 & 12 unitarias, \texttt{client\_transport.rs} y \texttt{simulator\_tests.rs} \\
+\bottomrule
+\end{longtable}
+
+% =====================================================================
+\section{Casos críticos}
+
+\begin{itemize}
+  \item \textbf{Timbre byte a byte:} \texttt{test\_dd\_canonical\_byte\_for\_byte\_against\_fixture} y
+        \texttt{test\_ted\_pdf417\_data\_byte\_for\_byte\_against\_fixture}; la firma \texttt{FRMT} se verifica con
+        la llave pública del CAF (\texttt{test\_frmt\_verification\_with\_caf\_public\_key}).
+  \item \textbf{Folios:} timbrar fuera de rango, con un CAF de otro tipo o de otro emisor falla
+        (\texttt{test\_timbrar\_out\_of\_range\_fails}, \texttt{\_caf\_type\_mismatch\_fails},
+        \texttt{\_caf\_issuer\_rut\_mismatch\_fails}).
+  \item \textbf{Manipulación detectada:} DD, \texttt{FRMT}, contenido, valor de firma y \emph{digest} alterados
+        fallan la verificación (\texttt{test\_tampered\_*}, \texttt{test\_tamper\_*}); también la firma de un sobre
+        (\texttt{test\_envelope\_signature\_tamper\_is\_detected}).
+  \item \textbf{Firma reproducible:} la misma entrada y el mismo reloj producen el mismo XML
+        (\texttt{test\_sign\_dte\_reproducible\_and\_verifiable}, \texttt{test\_timbre\_reproducible\_with\_clock}).
+  \item \textbf{Sobres:} una boleta no entra en \texttt{EnvioDTE} ni una factura en \texttt{EnvioBOLETA}; un sobre
+        vacío no se serializa.
+  \item \textbf{Rechazos como valores (ADR-04):} flujos aceptado, rechazado y en proceso; subida rechazada; token
+        inválido (\texttt{simulator\_tests.rs}).
+  \item \textbf{Sin firma no se sube nada (FIX-10):} \texttt{test\_enviar\_sin\_firma\_no\_sube\_nada}.
+  \item \textbf{Simulador solo en \emph{loopback}:} \texttt{test\_non\_loopback\_rejected\_qa01}.
+\end{itemize}
+
+% =====================================================================
+\section{Integración continua}
+
+\texttt{.github/workflows/ci.yml} corre en cada \emph{push} a \texttt{develop-AGENTS} (y \texttt{main},
+\texttt{develop}), en \emph{pull requests} y a mano, sobre Ubuntu, macOS y Windows:
+\texttt{cargo fmt --check}, \texttt{clippy -D warnings} (con todas las features y sin features por defecto),
+\texttt{cargo test --workspace --all-features} y \texttt{cargo doc} con \texttt{-D warnings}.
+\texttt{.github/workflows/docs.yml} compila los informes y los publica en la versión \texttt{docs-latest}.
+
+Además, antes de integrar cada rama se corre la verificación del ecosistema: formato, \emph{clippy}, pruebas,
+guardia de pruebas (detecta pruebas borradas o debilitadas), documentación y deriva código–documentación.
+
+% =====================================================================
+\section{Brechas}\label{sec:brechas}
+
+\begin{enumerate}
+  \item \textbf{Sin pruebas contra el SII real:} el ambiente de certificación (maullin) requiere certificado y CAF
+        reales (CERT-99, del dueño).
+  \item \textbf{Sin cobertura de líneas} (\texttt{cargo-llvm-cov}) ni \textbf{pruebas de mutación}
+        (\texttt{cargo-mutants}); planificado en QA-01 (\texttt{tasks/qa/}).
+  \item \textbf{Vectores comunes del ecosistema} (\texttt{raysac-kit/vectores/cl}) aún no se usan en este repositorio.
+  \item \textbf{Windows} quedó sin verificar en CI desde el 2026-12-04 hasta FIX-11.
+\end{enumerate}
+
+% =====================================================================
+\section{Glosario}
+
+\begin{glosario}
+  \termino{Doc-test}{Ejemplo de la documentación de Rust que se compila y ejecuta como prueba.}
+  \termino{Fixture}{Archivo de referencia con el que se compara la salida.}
+  \termino{Proptest}{Prueba de propiedades con entradas generadas al azar.}
+\end{glosario}
+
+\end{document}

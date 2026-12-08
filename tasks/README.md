@@ -75,7 +75,7 @@ tasks/
 | [HDOC-02](hdoc/task-02-informe-tecnico.md) | Informe técnico e informe de diagramas | HDOC-01 | ✅ |
 | [DOCOPS-01](hdoc/task-00-docs-como-codigo.md) | Docs como código: CI de informes, mapa de deriva | HDOC-01 | ✅ |
 | [HDOC-03](hdoc/task-03-legal-seguridad.md) | Informe legal e informe de seguridad | HDOC-01 | ✅ |
-| [HDOC-04](hdoc/task-04-despliegue-pruebas-usuario.md) | Despliegue/integración, pruebas | HDOC-01 | ⬜ |
+| [HDOC-04](hdoc/task-04-despliegue-pruebas-usuario.md) | Despliegue/integración, pruebas | HDOC-01 | ✅ |
 
 ## Hallazgos de HDOC-02 (2026-12-04)
 
@@ -84,3 +84,10 @@ tasks/
 | [FIX-10](fix/task-10-envio-sin-firma-y-rechazo-upload.md) | `SiiClient::enviar` no debe subir un sobre sin firmar; rechazo del upload como valor de dominio | — | ✅ |
 | [FIX-11](fix/task-11-windows-fixtures-crlf.md) | CI Windows: fixtures XML a CRLF rompen TED y firma | — | ✅ |
 | [DOCS-02](docs/task-02-diagramas-vs-api-real.md) | Alinear `.puml` y `public-api.md` con la API implementada | HDOC-02 | ⬜ |
+
+## QA y seguridad
+
+| ID | Tarea | Depende de | Estado |
+|:--|:--|:--|:--|
+| [QA-01](qa/task-01-cobertura-mutacion.md) | Cobertura de líneas y pruebas de mutación (`workflow_dispatch`) | — | ⬜ |
+| [SEC-01](sec/task-01-auditoria-dependencias.md) | `cargo audit`/`deny`, gitleaks, RUSTSEC-2023-0071 y `SECURITY.md` | — | ⬜ |
