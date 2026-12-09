@@ -1,6 +1,6 @@
 # TASK-DOCS-02 — Diagramas y `public-api.md` contra la API real
 
-**Estado:** 🟡 parcial · **Prioridad:** P2 · **Depende de:** HDOC-02
+**Estado:** ✅ terminada · **Prioridad:** P2 · **Depende de:** HDOC-02
 
 ## Contexto
 HDOC-02 detectó que los diagramas de HDOC-01 siguen la API objetivo, no la implementada: no existen
@@ -92,3 +92,10 @@ error: used `assert!` to check that a value is empty
 
 ### Desviaciones de la spec
 - Ninguna desviación respecto de `docs/md/dte-spec.md`. Los diagramas y `.ai-context/` documentan fielmente la API implementada, señalando explícitamente en `implementation-status.md` y en los informes las brechas conocidas pendientes de decisión o de CERT-99.
+
+### Cierre del orquestador (Claude, 2026-12-09)
+Los dos bloqueos eran del entorno del agente, no de la rama: `assert!(sim.uploads().is_empty())` ya no existe en
+`develop-AGENTS` (la línea actual usa `assert_eq!`), y `cli_tests` falla solo en el sandbox. La rama se valida en el
+host con `_sii/orch/integrate.sh` (fmt, clippy `-D warnings`, `cargo test --workspace --all-features`, docs y
+deriva) antes del merge. Los PDF/DOCX que señaló la revisión ya no están en la rama (DOCOPS-01: se publican en
+`docs-latest`).
