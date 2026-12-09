@@ -7,7 +7,7 @@
 \titulo{Informe de pruebas}
 \titulocorto{Informe de pruebas}
 \version{0.1.0}
-\fecha{2026-12-07}
+\fecha{2026-12-08}
 \clasificacion{Público}
 \autor{raysac}
 
@@ -17,6 +17,7 @@
 
 \begin{controlversiones}
   \cvfila{1.0}{2026-12-07}{raysac}{Versión inicial (TASK-HDOC-04): estrategia, suites, cobertura por módulo, casos críticos, CI y resultados reales.}
+  \cvfila{1.1}{2026-12-08}{raysac}{Incorporación de la suite \texttt{tests/tracing\_redaction.rs} (2 pruebas) y del workflow \texttt{.github/workflows/security.yml} (TASK-SEC-01).}
 \end{controlversiones}
 \clearpage
 
@@ -28,7 +29,7 @@
 \section{Resumen}
 
 \begin{itemize}
-  \item \textbf{165 pruebas pasan}: 151 \texttt{\#[test]} y 14 ejemplos de documentación (\emph{doc-tests}).
+  \item \textbf{167 pruebas pasan}: 153 \texttt{\#[test]} y 14 ejemplos de documentación (\emph{doc-tests}).
   \item Todas son deterministas y corren sin red externa, sin certificado real y sin folios reales: transporte en
         memoria o simulador en \texttt{127.0.0.1}, reloj inyectado (\texttt{ManualClock}) y fixtures del repositorio.
   \item El CI corre en Ubuntu, macOS y Windows. Windows estaba en rojo desde el 2026-12-04 por fixtures convertidos
@@ -56,7 +57,7 @@ Documentación & Los ejemplos de la documentación de los crates se compilan y e
 % =====================================================================
 \section{Resultados de la ejecución}
 
-Comando: \texttt{cargo test --workspace --all-features --no-fail-fast} (macOS, 2026-12-07).
+Comando: \texttt{cargo test --workspace --all-features} (macOS, 2026-12-08).
 
 \begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.0cm}>{\raggedright\arraybackslash}p{5.2cm}r>{\raggedright\arraybackslash}p{4.6cm}@{}}
 \caption{Resultados por suite.}\label{tab:suites}\\
@@ -78,6 +79,7 @@ Comando: \texttt{cargo test --workspace --all-features --no-fail-fast} (macOS, 2
 \texttt{sii} & \texttt{tests/libro.rs} & 8 & libros IECV \\
 \texttt{sii} & \texttt{tests/signature.rs} & 8 & XMLDSig y manipulación \\
 \texttt{sii} & \texttt{tests/ted.rs} & 12 & timbre contra fixtures \\
+\texttt{sii} & \texttt{tests/tracing\_redaction.rs} & 2 & eventos \texttt{tracing} con lista blanca y redacción (\texttt{SEC-02}) \\
 \texttt{sii} & \texttt{tests/smoke.rs} & 1 & API pública visible \\
 \texttt{sii} & \emph{doc-tests} & 13 & ejemplos de la documentación \\
 \texttt{sii-sim} & unitarias & 3 & escenarios \\
@@ -87,7 +89,7 @@ Comando: \texttt{cargo test --workspace --all-features --no-fail-fast} (macOS, 2
 \texttt{sii-cli} & \texttt{tests/cli\_tests.rs} & 4 & binario de punta a punta \\
 \texttt{sii-cli} & \texttt{tests/smoke.rs} & 1 & \texttt{--help} \\
 \midrule
-\multicolumn{2}{@{}l}{\textbf{Total}} & \textbf{165} & 0 fallan, 0 ignoradas \\
+\multicolumn{2}{@{}l}{\textbf{Total}} & \textbf{167} & 0 fallan, 0 ignoradas \\
 \bottomrule
 \end{longtable}
 
@@ -152,6 +154,8 @@ Sin herramienta de cobertura de líneas en el repositorio; la tabla cuenta las p
 \texttt{cargo fmt --check}, \texttt{clippy -D warnings} (con todas las features y sin features por defecto),
 \texttt{cargo test --workspace --all-features} y \texttt{cargo doc} con \texttt{-D warnings}.
 \texttt{.github/workflows/docs.yml} compila los informes y los publica en la versión \texttt{docs-latest}.
+\texttt{.github/workflows/security.yml} ejecuta \texttt{cargo deny check advisories licenses bans sources} y
+\texttt{gitleaks} sobre el historial en cambios de dependencias y semanalmente.
 
 Además, antes de integrar cada rama se corre la verificación del ecosistema: formato, \emph{clippy}, pruebas,
 guardia de pruebas (detecta pruebas borradas o debilitadas), documentación y deriva código–documentación.

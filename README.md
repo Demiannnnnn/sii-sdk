@@ -395,10 +395,11 @@ Este SDK implementa las disposiciones técnicas dictadas por el Servicio de Impu
 
 ## 15. Seguridad
 
+- **Política y Reporte de Vulnerabilidades:** Consulta [`SECURITY.md`](SECURITY.md) para versiones soportadas, canal privado mediante [GitHub Security Advisories](https://github.com/Demiannnnnn/sii-sdk/security/advisories/new) y plazos de respuesta. No abras Issues públicos para reportes de seguridad.
+- **Auditoría Automatizada en CI (`.github/workflows/security.yml`):** Ejecuta semanalmente y en cada cambio de `Cargo.lock` / `Cargo.toml` / `deny.toml` la verificación `cargo deny check advisories licenses bans sources` ([`deny.toml`](deny.toml)) y el escaneo de secretos `gitleaks` sobre el historial completo del repositorio.
 - **Cero Secretos en Repositorio (SEC-01):** Queda estrictamente prohibido versionar llaves privadas reales, certificados PKCS#12 o archivos CAF de producción. Todos los tests utilizan llaves sintéticas generadas en runtime.
-- **Redacción de Información Sensible (SEC-02):** Las estructuras que almacenan llaves criptográficas implementan `Debug` y `Display` personalizados que redactan el contenido de los secretos para prevenir filtraciones en registros o trazas.
+- **Redacción de Información Sensible (SEC-02):** Las estructuras que almacenan llaves criptográficas o tokens implementan `Debug` y `Display` personalizados que redactan el contenido de los secretos, y la feature opcional `tracing` emite únicamente campos de alto nivel con pruebas de redacción.
 - **Sin `unsafe` (SAFE-01):** Todo el workspace compila con `#![forbid(unsafe_code)]`.
-- **Reporte de Vulnerabilidades:** Si detectas una falla de seguridad, repórtala de forma responsable a través de los canales de seguridad del ecosistema raysac.
 
 ---
 

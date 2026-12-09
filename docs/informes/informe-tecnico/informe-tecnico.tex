@@ -342,7 +342,7 @@ Documentación & PlantUML, tectonic, pandoc, graphviz & Generación de diagramas
 \texttt{ureq} & 2.10 & 2.12.1 & sii (feature \texttt{http}), sii-sim (feature \texttt{http}) & Cliente HTTP síncrono mínimo; con la feature \texttt{tls} usa \texttt{rustls} (resuelto 0.23.46). \\
 \texttt{clap} & 4 & 4.6.9 & sii-sim, sii-cli & Parseo de argumentos con \texttt{derive}. \\
 \texttt{proptest} & 1 & 1.11.0 & pruebas de sii & Pruebas basadas en propiedades (RUT, rango de folios). \\
-\texttt{tracing} & 0.1 & --- & ninguno & Declarada en el workspace pero no usada por ningún crate; la feature \texttt{tracing} de \texttt{sii} está vacía. \\
+\texttt{tracing} & 0.1 & 0.1.44 & sii (feature \texttt{tracing}) & Eventos de trazabilidad de alto nivel con lista blanca estricta sin secretos (\texttt{SEC-02}). \\
 \end{longtable}
 
 \subsection{Features del crate \texttt{sii}}
@@ -359,7 +359,7 @@ Documentación & PlantUML, tectonic, pandoc, graphviz & Generación de diagramas
 \texttt{http} & \texttt{dep:ureq} & Expone \texttt{transport::HttpTransport}. \\
 \texttt{pkcs12} & \texttt{dep:p12} & Expone el módulo \texttt{cert\_loader} con \texttt{SiiIdentity}. \\
 \texttt{serde} & \texttt{dep:serde} & Deriva \texttt{Serialize}/\texttt{Deserialize} en los tipos públicos. \\
-\texttt{tracing} & (vacía) & Reservada; hoy no instrumenta nada. \\
+\texttt{tracing} & \texttt{dep:tracing} & Emite eventos operacionales con lista blanca de campos sin secretos ni XML firmado (\texttt{SEC-02}). \\
 \end{longtable}
 
 \texttt{sii-sim} define la feature \texttt{http} (\texttt{dep:ureq}, \texttt{sii/http}) para
@@ -1234,8 +1234,6 @@ sii envio estado <TRACK_ID> --rut-emisor 76.086.428-5 --cert cert.p12 \
   \item \textbf{Sin reintentos ni consulta periódica.} El cliente hace una petición por llamada.
   \item \textbf{Simulador permisivo.} \texttt{sii-sim} no verifica la firma de la semilla ni de
         los sobres; responde según el escenario configurado.
-  \item \textbf{Sin instrumentación.} La feature \texttt{tracing} está vacía y \texttt{tracing}
-        no se usa.
   \item \textbf{Sin descarga de CAF} ni generación del PDF del documento.
   \item \textbf{Sin \emph{benchmarks}.}
 \end{itemize}
@@ -1260,7 +1258,7 @@ Módulo \texttt{folio} & \texttt{.ai-context/architecture.md} §1 lista un módu
 Rechazo de carga como error & Un \texttt{STATUS} distinto de 0 en \texttt{DTEUpload} es \texttt{Error::Transport}; conviene evaluar si debe ser un valor de dominio (ADR-04) o un error propio. \\
 Duplicación en \emph{builders} & Los siete \emph{builders} de \texttt{dte.rs} repiten la lógica de folio, fecha, emisor y suma de neto/exento; \texttt{dte.rs} tiene 3.070 líneas. \\
 CI sin versión fija de Rust & \texttt{dtolnay/rust-toolchain@stable} puede introducir \emph{lints} nuevos y romper la CI sin cambios en el código. \\
-Dependencia \texttt{tracing} sin uso & Declarada en el workspace y como feature, sin código asociado. \\
+Dependencia \texttt{tracing} & Implementada en TASK-SEC-01 detrás de la feature opcional \texttt{tracing} (\texttt{dep:tracing}) con pruebas de redacción (\texttt{tests/tracing\_redaction.rs}). \\
 Colisión de nombres en \texttt{cargo doc} & La biblioteca \texttt{sii} y el binario \texttt{sii} comparten nombre; \texttt{sii-cli} usa \texttt{doc = false} en el binario para evitarla (brecha anotada en \texttt{implementation-status.md}). \\
 Cifras del README & El README raíz indica ``140+ pruebas''; el conteo actual es 146 funciones \texttt{\#[test]} y 14 doc-tests. \\
 \emph{Fixtures} duplicados & \texttt{tests/fixtures/} en la raíz del workspace contiene copias idénticas de \texttt{dte-33.xml} a \texttt{dte-61.xml} de \texttt{crates/sii/tests/fixtures/}. \\

@@ -295,7 +295,10 @@ impl<T: Transport> SiiClient<T> {
     pub fn obtener_semilla(&self) -> Result<Semilla> {
         let req = Request::get(self.ambiente.seed_url());
         let resp = self.transport.send(&req)?;
-        Semilla::parse_xml(&resp.body)
+        let semilla = Semilla::parse_xml(&resp.body)?;
+        #[cfg(feature = "tracing")]
+        tracing::debug!(ambiente = ?self.ambiente, "acquired SII authentication seed");
+        Ok(semilla)
     }
 
     /// Exchanges a digitally signed token request (`SolicitudToken`) for a session [`Token`].
@@ -307,7 +310,10 @@ impl<T: Transport> SiiClient<T> {
         let req = Request::post(self.ambiente.token_url(), solicitud.as_bytes().to_vec())
             .with_header("Content-Type", "application/xml; charset=UTF-8");
         let resp = self.transport.send(&req)?;
-        Token::parse_xml(&resp.body)
+        let token = Token::parse_xml(&resp.body)?;
+        #[cfg(feature = "tracing")]
+        tracing::info!(ambiente = ?self.ambiente, "obtained SII session token");
+        Ok(token)
     }
 
     /// Performs the full seed acquisition and token exchange flow.
@@ -369,6 +375,8 @@ impl<T: Transport> SiiClient<T> {
         token: &Token,
     ) -> Result<ResultadoUpload> {
         if !has_root_signature(xml) {
+            #[cfg(feature = "tracing")]
+            tracing::warn!(ambiente = ?self.ambiente, "refused to upload unsigned envelope");
             return Err(Error::EnvioSinFirma);
         }
         self.set_rut_emisor(rut_company);
@@ -387,7 +395,29 @@ impl<T: Transport> SiiClient<T> {
             );
 
         let resp = self.transport.send(&req)?;
-        parse_upload_response(&resp.body)
+        let resultado = parse_upload_response(&resp.body)?;
+        #[cfg(feature = "tracing")]
+        match &resultado {
+            ResultadoUpload::Recibido(track_id) => {
+                tracing::info!(
+                    ambiente = ?self.ambiente,
+                    rut_emisor = %rut_company,
+                    track_id = %track_id,
+                    resultado = "recibido",
+                    "uploaded envelope to SII"
+                );
+            }
+            ResultadoUpload::Rechazado(rechazo) => {
+                tracing::warn!(
+                    ambiente = ?self.ambiente,
+                    rut_emisor = %rut_company,
+                    status = %rechazo.status,
+                    resultado = "rechazado",
+                    "SII rejected envelope upload"
+                );
+            }
+        }
+        Ok(resultado)
     }
 
     /// Queries the processing status of an envelope by its [`TrackId`].
@@ -430,7 +460,17 @@ impl<T: Transport> SiiClient<T> {
             .with_header("SOAPAction", "\"\"");
 
         let resp = self.transport.send(&req)?;
-        parse_estado_response(&resp.body)
+        let estado = parse_estado_response(&resp.body)?;
+        #[cfg(feature = "tracing")]
+        tracing::info!(
+            ambiente = ?self.ambiente,
+            track_id = %tid,
+            estado = %estado.codigo(),
+            aceptado = estado.is_aceptado(),
+            rechazado = estado.is_rechazado(),
+            "queried SII envelope status"
+        );
+        Ok(estado)
     }
 }
 

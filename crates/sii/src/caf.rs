@@ -109,6 +109,14 @@ impl Caf {
 
         let firma_bytes = decode_signature_bytes(&fields.frma)?;
 
+        #[cfg(feature = "tracing")]
+        tracing::debug!(
+            tipo_dte = tipo_dte.code(),
+            folio_desde = rango_desde,
+            folio_hasta = rango_hasta,
+            "parsed CAF"
+        );
+
         Ok(Self {
             emisor_rut,
             razon_social: fields.rs,
@@ -169,6 +177,13 @@ impl Caf {
             })?;
 
         self.firma_verificada = true;
+        #[cfg(feature = "tracing")]
+        tracing::debug!(
+            tipo_dte = self.tipo_dte.code(),
+            folio_desde = self.rango_desde,
+            folio_hasta = self.rango_hasta,
+            "verified CAF FRMA signature"
+        );
         Ok(())
     }
 
