@@ -8,22 +8,22 @@ state Borrador {
   [*] --> DatosValidados : Valida RUT, IVA 19%, montos y referencias
 }
 
-Borrador --> Timbrado : Invocación dte.timbrar(&caf, folio, &clock)
+Borrador --> Timbrado : Invocación dte.timbrar(&caf, folio, &clock)\n(devuelve DteTimbrado)
 note right of Timbrado : Contiene nodo <TED>\ncon firma RSA-SHA1\ny datos para PDF417
 
-Timbrado --> Firmado : Invocación dte_timbrado.firmar(&signer)
-note right of Firmado : Contiene firma XMLDSig\nenveloped con Certificado X.509
+Timbrado --> Firmado : sign_dte(&dte_timbrado.to_xml()?, &signer, &cert)
+note right of Firmado : Es un Vec<u8> con el XML y la firma XMLDSig\nenveloped (Certificado X.509); no existe un tipo DteFirmado
 
-Firmado --> Empaquetado : Agregado a sobre EnvioDte o EnvioBoleta
-Empaquetado --> Enviado : Subida multipart con Track ID asignado
+Firmado --> Empaquetado : envio.agregar(tipo, &xml_firmado) en EnvioDte o EnvioBoleta
+Empaquetado --> Enviado : envio.firmar(...) + client.enviar(&envio, &token)\n→ ResultadoUpload::Recibido(TrackId)
 
 state Enviado {
   [*] --> EsperandoRevision
   EsperandoRevision --> RevisionSII
 }
 
-Enviado --> AceptadoSII : SII aprueba documento (EstadoEnvio::Aceptado)
-Enviado --> RechazadoSII : SII rechaza documento (EstadoEnvio::Rechazado)
+Enviado --> AceptadoSII : client.estado(...) → EstadoEnvio::Aceptado
+Enviado --> RechazadoSII : client.estado(...) → EstadoEnvio::Rechazado
 
 AceptadoSII --> Cedido : Cesión electrónica de crédito (AEC / Factoring) <<planificado>>
 AceptadoSII --> Anulado : Anulación mediante Nota de Crédito (TipoDte::NotaCredito = 61)

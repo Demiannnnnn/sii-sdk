@@ -16,7 +16,7 @@
 │  signature   XMLDSig: firma/verifica con un Signer (trait) — sans-IO            │
 │  libro       libro de compra/venta (IECV)                                       │
 │  auth        semilla/token del SII (modelo + firma de la semilla)               │
-│  folio       rango, siguiente folio, agotamiento (el host persiste el estado)   │
+│  cert_loader SiiIdentity: Signer+Certificate desde PEM/PKCS#12 (feature pkcs12) │
 │  codes/types Rut, Monto, TipoDte, Ambiente, errores                             │
 │     │                                                                            │
 │  transport   trait Transport  ── MemoryTransport (tests)                         │
@@ -26,6 +26,7 @@
                          sii-sim (TCP/HTTP local) ── o ── SII real (dueño, CERT-01)
 ```
 
+- **No hay módulo `folio`:** el SDK solo valida un folio contra el rango del CAF (`Caf::contiene`, `Caf::verificar_folio`, `Dte::timbrar`). Elegir el siguiente folio, llevar el estado y detectar el agotamiento del rango es responsabilidad del host (que persiste el estado).
 - **`sii-sim`** imita los endpoints del SII (semilla, token, upload, consulta de estado) con escenarios deterministas. **`sii-cli`** (bin `sii`) arma, firma, envía (contra el simulador o el SII real) y consulta estado.
 
 ## 2. Principios de diseño
@@ -65,6 +66,7 @@
 | `envio` | `EnvioDTE`/`EnvioBOLETA`, carátula, resumen, firma del sobre | subir |
 | `libro` | libro de compra/venta (IECV) | subir |
 | `auth` | modelo semilla/token, firma de la semilla | HTTP |
+| `cert_loader` | `SiiIdentity` (`Signer` + `Certificate`) desde PEM/PKCS#12 (feature `pkcs12`) | lógica DTE |
 | `client` | orquesta el flujo con un `Transport` inyectado | parsear XML a mano |
 | `transport` | trait `Transport`; `MemoryTransport`; `HttpTransport` (feature) | lógica DTE |
 

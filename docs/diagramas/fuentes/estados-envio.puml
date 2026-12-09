@@ -2,33 +2,38 @@
 !include ../../plantilla/estilo.puml
 title Diagrama de estados — Ciclo de vida y procesamiento de un Envío al SII
 
-[*] --> Empaquetado : Construcción de EnvioDte con DTEs firmados
-Empaquetado --> Firmado : Firma XMLDSig sobre nodo <SetDoc>
-Firmado --> Transmitido : HTTP POST multipart a /cgi_dte/UPL/DTEUpload con Token
+[*] --> Empaquetado : EnvioDte::nuevo(...) + agregar(tipo, &xml_dte_firmado)
+Empaquetado --> Firmado : firmar(&clock, &signer, &cert, options)\n(firma XMLDSig sobre <SetDTE ID="SetDoc">)\n+ with_signed_xml(xml)
+
+note right of Firmado : Sin XML firmado, enviar() devuelve\nErr(Error::EnvioSinFirma) y no hace ninguna petición.
+
+Firmado --> Transmitido : client.enviar(&envio, &token)\nPOST multipart a /cgi_dte/UPL/DTEUpload (Cookie TOKEN)
 
 state Transmitido {
   [*] --> RecepcionSII
-  RecepcionSII --> RechazoInicial : STATUS != 0\n(Error en cabecera / token)
+  RecepcionSII --> RechazoInicial : STATUS != 0\n(error de cabecera / token / archivo)
   RecepcionSII --> Encolado : STATUS == 0\n(SII asigna Track ID)
 }
 
-RechazoInicial --> Rechazado : Retorna detalle de error inmediato
+note right of RechazoInicial : ADR-04: es un valor, no un error:\nOk(ResultadoUpload::Rechazado(RechazoUpload))
 
-Encolado --> EnProceso : Estado inicial consulta SOAP (EPR)
+RechazoInicial --> [*] : no hay Track ID; no se puede consultar estado
+
+Encolado --> EnProceso : Ok(ResultadoUpload::Recibido(TrackId))\n+ client.estado(...) → EstadoEnvio::EnProceso
 
 state EnProceso {
-  [*] --> ValidacionEsquema
-  ValidacionEsquema --> RevisionCaratula : Esquema XML válido
-  RevisionCaratula --> RevisionFirmas : RUT emisor y folios coinciden
-  RevisionFirmas --> ProcesamientoDTEs : Firmas XMLDSig válidas
+  [*] --> RevisionSII
+  RevisionSII : Revisión interna del SII\n(esquema, carátula, firmas, DTEs).\nEl SDK no la modela: solo ve el código ESTADO.
 }
 
-EnProceso --> EnProceso : Consulta periódica con espera exponencial
-EnProceso --> Aceptado : Verificación exitosa de todos los DTEs (EPR aceptados > 0 / SOK)
-EnProceso --> AceptadoConReparos : Aceptado con observaciones menores (reparos > 0)
-EnProceso --> Rechazado : Error de firma, folio no autorizado o sintaxis (REC / RFR)
+note bottom of EnProceso : El SDK no reintenta ni espera: cada llamada a estado() es una\nconsulta; el bucle de consultas (EPR, REC, PRD, PDR, -11) es del host.
+
+EnProceso --> EnProceso : nueva consulta estado() del host
+EnProceso --> Aceptado : EstadoEnvio::Aceptado\n(EPR con aceptados > 0 y rechazados = 0; SOK, CRT, FOK, 0, 00)
+EnProceso --> Rechazado : EstadoEnvio::Rechazado\n(EPR con rechazados > 0; RCT, RFR, RSC, RCH; códigos "R*" o "-*")
+
+note bottom of Aceptado : Un envío con reparos también es Aceptado:\nel conteo queda en DetalleEnvio.reparos
 
 Aceptado --> [*]
-AceptadoConReparos --> [*]
 Rechazado --> [*]
 @enduml

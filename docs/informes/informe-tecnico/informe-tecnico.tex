@@ -1,14 +1,14 @@
-% informe-tecnico.tex — Informe técnico de sii-sdk (TASK-HDOC-02).
+% informe-tecnico.tex — Informe técnico de sii-sdk (TASK-HDOC-02, actualizado en TASK-DOCS-02).
 % Compilar con docs/build-docs.sh (tectonic -> PDF, pandoc -> DOCX).
 % Todas las cifras (versiones, rutas, cantidades de pruebas, líneas de código) se obtuvieron
-% leyendo el repositorio en la rama develop-AGENTS al 2026-12-04.
+% leyendo el repositorio en la rama develop-AGENTS al 2026-12-04 (actualizado en DOCS-02 al 2026-12-07).
 \documentclass{../../plantilla/raysac-informe}
 
 \producto{sii-sdk}
 \titulo{Informe técnico}
 \titulocorto{Informe técnico}
 \version{0.1.0}
-\fecha{2026-12-04}
+\fecha{2026-12-07}
 \clasificacion{Público}
 \autor{raysac}
 
@@ -18,6 +18,7 @@
 
 \begin{controlversiones}
   \cvfila{1.0}{2026-12-04}{raysac}{Versión inicial (TASK-HDOC-02): informe técnico completo del workspace sii-sdk 0.1.0.}
+  \cvfila{1.1}{2026-12-07}{raysac}{TASK-DOCS-02: figuras regeneradas y sección de deuda técnica actualizada tras alinear diagramas y \texttt{public-api.md} con la API implementada (y registrar FIX-10).}
 \end{controlversiones}
 \clearpage
 
@@ -66,9 +67,9 @@ autogenerado (ADR-05), PDF417 fuera del núcleo (ADR-06) y ambiente explícito s
 mediante \emph{lints} del workspace.
 
 \begin{nota}
-Este informe describe lo que \textbf{existe en el código}. Donde la documentación de diseño
-(\texttt{.ai-context/public-api.md}) o los diagramas de HDOC-01 describen una API objetivo distinta
-de la implementada, se indica explícitamente (sección~\ref{sec:deuda}).
+Este informe describe lo que \textbf{existe en el código}. Las diferencias detectadas en HDOC-02 entre
+la documentación de diseño (\texttt{.ai-context/public-api.md}, \texttt{.ai-context/architecture.md}),
+los diagramas de HDOC-01 y el código fueron corregidas en TASK-DOCS-02 (sección~\ref{sec:deuda}).
 \end{nota}
 
 % =====================================================================
@@ -896,8 +897,9 @@ Cualquier otro & \texttt{EnProceso} & --- \\
 \end{longtable}
 
 Si la respuesta no trae \texttt{<ESTADO>} el resultado es \texttt{Error::Xml}. En cambio, en la carga
-(\texttt{DTEUpload}) un \texttt{STATUS} distinto de 0 se devuelve como \texttt{Error::Transport}
-con el detalle del SII (\texttt{parse\_upload\_response}).
+(\texttt{DTEUpload}) un \texttt{STATUS} distinto de 0 se devuelve como
+\texttt{Ok(ResultadoUpload::Rechazado(RechazoUpload))} con el \texttt{STATUS} y la glosa del SII
+(\texttt{parse\_upload\_response}), un valor de dominio (ADR-04, TASK-FIX-10).
 
 \begin{figure}[p]
   \centering
@@ -1213,7 +1215,8 @@ sii envio estado <TRACK_ID> --rut-emisor 76.086.428-5 --cert cert.p12 \
 \texttt{DteValidation} & Regla de negocio incumplida (líneas, referencias, totales, tipo de sobre, CAF de otro tipo o emisor). El mensaje indica la regla. \\
 \texttt{Signature} / \texttt{Crypto} & Certificado o llave inválidos; algoritmo no soportado. \\
 \texttt{Auth} & Semilla vacía o token rechazado por el SII (p. ej. \texttt{ESTADO 11}, escenario \texttt{token\_invalido}). \\
-\texttt{Transport} & Falla de red, o carga rechazada por el SII (\texttt{STATUS} distinto de 0, p. ej. 5 = token no autenticado en el simulador). \\
+\texttt{EnvioSinFirma} & El sobre carece de firma XMLDSig \emph{enveloped} en su raíz (\texttt{enviar}, \texttt{enviar\_boleta} o \texttt{enviar\_raw}); firmar el sobre (p. ej. \texttt{EnvioDte::firmar}) y adjuntarlo con \texttt{with\_signed\_xml} antes de enviarlo (FIX-10). \\
+\texttt{Transport} & Falla de red o transporte HTTP (conexión, TLS, \emph{timeout}, estado HTTP de error); un rechazo de carga del SII (\texttt{STATUS} distinto de 0) no es \texttt{Error::Transport}, sino \texttt{Ok(ResultadoUpload::Rechazado(RechazoUpload))} (ADR-04, FIX-10). \\
 \texttt{Xml} & Respuesta del SII sin los elementos esperados. \\
 \end{longtable}
 
@@ -1250,12 +1253,12 @@ sii envio estado <TRACK_ID> --rut-emisor 76.086.428-5 --cert cert.p12 \
 \endhead
 \bottomrule
 \endfoot
-Diagramas desalineados con el código & Varios diagramas de HDOC-01 siguen la API objetivo de \texttt{.ai-context/public-api.md} y no la implementada: el tipo \texttt{DteFirmado} y el método \texttt{DteTimbrado::firmar} no existen (se firma con \texttt{sign\_dte}); \texttt{EnvioDte::nuevo} recibe \texttt{(rut\_emisor, rut\_envia, fch\_resol, nro\_resol)} y no un ambiente; \texttt{Signer::sign} recibe solo los datos; el ID del documento es \texttt{F\{folio\}T\{tipo\}}; \texttt{REC} se clasifica como en proceso; no existe la variante ``aceptado con reparos''. El detalle está en el informe de diagramas. \\
-\texttt{public-api.md} desactualizado & Describe \texttt{DteFirmado}, \texttt{agregar\_dte} y \texttt{firmar(\&dyn Signer)} que no existen. \\
-Módulo \texttt{folio} & \texttt{.ai-context/architecture.md} §1 lista un módulo \texttt{folio} (rango, siguiente folio, agotamiento) que no existe en \texttt{crates/sii/src}. \\
-\texttt{implementation-status.md} atrasado & Aún marca SIM-01, CLI-01 y DOCS-01 como pendientes y cita 128 pruebas. \\
-\texttt{SiiClient::enviar} sin firma & Si el sobre no trae XML firmado (\texttt{with\_signed\_xml}), \texttt{enviar} serializa el sobre sin firmar con un reloj fijo en la época Unix. Sería más seguro exigir el sobre firmado. \\
-Rechazo de carga como error & Un \texttt{STATUS} distinto de 0 en \texttt{DTEUpload} es \texttt{Error::Transport}; conviene evaluar si debe ser un valor de dominio (ADR-04) o un error propio. \\
+Diagramas desalineados con el código & \textbf{Resuelto en DOCS-02 (2026-12-07).} Los diagramas de HDOC-01 seguían la API objetivo; los \texttt{.puml} se corrigieron para seguir la API implementada (sin \texttt{DteFirmado}, \texttt{sign\_dte}, \texttt{EnvioDte::nuevo(rut\_emisor, rut\_envia, fch\_resol, nro\_resol)}, \texttt{Signer::sign(data)}, ID \texttt{F\{folio\}T\{tipo\}}, \texttt{REC} en proceso, sin \texttt{AceptadoConReparos}). El detalle está en el informe de diagramas. \\
+\texttt{public-api.md} desactualizado & \textbf{Resuelto en DOCS-02.} El documento se reescribió con las firmas implementadas. \\
+Módulo \texttt{folio} & \textbf{Resuelto en DOCS-02.} \texttt{.ai-context/architecture.md} ya no lista un módulo \texttt{folio}: el SDK solo valida el folio contra el rango del CAF y el host administra el siguiente folio y el agotamiento. \\
+\texttt{implementation-status.md} atrasado & \textbf{Resuelto en DOCS-02.} Refleja SIM-01, CLI-01, DOCS-01, FIX-10, HDOC-01/02 y las brechas actuales. \\
+\texttt{SiiClient::enviar} sin firma & \textbf{Resuelto en FIX-10.} \texttt{enviar} exige el sobre firmado (\texttt{with\_signed\_xml}); sin firma devuelve \texttt{Error::EnvioSinFirma} sin hacer la petición. \\
+Rechazo de carga como error & \textbf{Resuelto en FIX-10.} Un \texttt{STATUS} distinto de 0 en \texttt{DTEUpload} es \texttt{Ok(ResultadoUpload::Rechazado)}, un valor de dominio (ADR-04). \\
 Duplicación en \emph{builders} & Los siete \emph{builders} de \texttt{dte.rs} repiten la lógica de folio, fecha, emisor y suma de neto/exento; \texttt{dte.rs} tiene 3.070 líneas. \\
 CI sin versión fija de Rust & \texttt{dtolnay/rust-toolchain@stable} puede introducir \emph{lints} nuevos y romper la CI sin cambios en el código. \\
 Dependencia \texttt{tracing} & Implementada en TASK-SEC-01 detrás de la feature opcional \texttt{tracing} (\texttt{dep:tracing}) con pruebas de redacción (\texttt{tests/tracing\_redaction.rs}). \\
@@ -1278,7 +1281,7 @@ Tareas pendientes según \texttt{tasks/README.md} y \texttt{.ai-context/handoff.
 \endhead
 \bottomrule
 \endfoot
-HDOC-02 & Informe técnico e informe de diagramas (este documento). & En curso. \\
+HDOC-02 & Informe técnico e informe de diagramas (este documento). & Completada. \\
 HDOC-03 & Informe legal e informe de seguridad. & Pendiente. \\
 HDOC-04 & Guía de integración e informe de pruebas. & Pendiente. \\
 Publicación & Publicar \texttt{sii}, \texttt{sii-sim} y \texttt{sii-cli} 0.1.0 en crates.io (\texttt{docs/md/release.md}). & Dueño, pendiente. \\
