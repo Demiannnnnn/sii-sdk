@@ -362,3 +362,80 @@ fn test_ted_parse_roundtrip_with_fixture() {
         .verificar_firma(caf.public_key())
         .expect("parsed fixture must verify with CAF public key");
 }
+
+// --- TASK-TEST-03: TED accessors, ISO-8859-1 DD bytes and malformed input ---
+
+fn read_ted_fixture() -> Option<Vec<u8>> {
+    let raw = std::fs::read(find_fixture_path("ted-33.xml")).ok()?;
+    extract_tag(&raw, "TED").map(<[u8]>::to_vec)
+}
+
+#[test]
+fn test_ted_parse_exposes_rsr_caf_and_frmt() {
+    let fixture = read_ted_fixture().expect("ted-33.xml");
+    let parsed = Ted::parse(&fixture).expect("parse ted fixture");
+    assert_eq!(parsed.dd().rsr(), "CLIENTE DE PRUEBAS SA");
+    assert_eq!(
+        parsed.dd().caf_xml(),
+        extract_tag(&fixture, "CAF").expect("CAF")
+    );
+    assert_eq!(
+        parsed.frmt().as_bytes(),
+        extract_tag(&fixture, "FRMT")
+            .and_then(|f| {
+                let start = f.iter().position(|&b| b == b'>')? + 1;
+                f.get(start..f.len() - "</FRMT>".len())
+            })
+            .expect("FRMT text")
+    );
+    assert_eq!(parsed.raw_dd(), extract_tag(&fixture, "DD").expect("DD"));
+}
+
+#[test]
+fn test_ted_debug_shows_stamp_without_keys() {
+    let ted = Ted::parse(&read_ted_fixture().expect("ted-33.xml")).expect("parse");
+    let dbg = format!("{ted:?}");
+    assert!(dbg.starts_with("Ted {"), "{dbg}");
+    assert!(dbg.contains(ted.frmt()), "{dbg}");
+    assert!(dbg.contains("CLIENTE DE PRUEBAS SA"), "{dbg}");
+    assert!(!dbg.contains("PRIVATE KEY"), "{dbg}");
+}
+
+#[test]
+fn test_dd_canonical_xml_is_iso_8859_1() {
+    let caf = sample_caf().expect("caf");
+    let dd = sii::ted::Dd::builder()
+        .re(*caf.emisor_rut())
+        .td(TipoDte::FacturaAfecta)
+        .f(1)
+        .fe(time::Date::from_calendar_date(2026, time::Month::October, 21).expect("date"))
+        .rr(Rut::parse("77.777.777-7").expect("rut"))
+        .rsr("PEÑA & HIJOS")
+        .mnt(Monto::from_pesos(1_000))
+        .it1("Café <tostado>")
+        .caf_xml(caf.raw_xml().to_vec())
+        .tsted("2026-10-21T15:30:00")
+        .build()
+        .expect("dd");
+    assert_eq!(dd.rsr(), "PEÑA & HIJOS");
+    let bytes = dd.to_canonical_xml();
+    // The DD is signed as ISO-8859-1: Ñ and é are single bytes, markup characters are escaped.
+    let rsr: &[u8] = b"<RSR>PE\xD1A &amp; HIJOS</RSR>";
+    let it1: &[u8] = b"<IT1>Caf\xE9 &lt;tostado&gt;</IT1>";
+    assert!(bytes.windows(rsr.len()).any(|w| w == rsr));
+    assert!(bytes.windows(it1.len()).any(|w| w == it1));
+}
+
+#[test]
+fn test_ted_malformed_or_truncated_is_error() {
+    let fixture =
+        String::from_utf8(read_ted_fixture().expect("ted-33.xml")).expect("ascii fixture");
+    let mismatched = fixture.replace("</RSR>", "</RS>");
+    assert!(matches!(
+        Ted::parse(mismatched.as_bytes()),
+        Err(Error::Xml(_))
+    ));
+    let cut = fixture.find("<TSTED>").expect("TSTED");
+    assert!(Ted::parse(fixture.get(..cut).expect("prefix").as_bytes()).is_err());
+    assert!(Ted::parse(b"").is_err());
+}
