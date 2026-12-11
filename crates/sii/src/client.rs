@@ -897,4 +897,300 @@ mod tests {
         assert_eq!(res.codigo(), "REC");
         assert_eq!(res.glosa(), "Envio Recibido");
     }
+
+    // --- TASK-TEST-01: status classification per `.ai-context/public-api.md` (ADR-04) ---
+
+    /// Builds a direct (non-SOAP) status response with the given code and optional counters.
+    fn estado_xml(codigo: &str, aceptados: Option<u32>, rechazados: Option<u32>) -> String {
+        let acept = aceptados.map_or_else(String::new, |a| format!("<ACEPTADOS>{a}</ACEPTADOS>"));
+        let rech = rechazados.map_or_else(String::new, |r| format!("<RECHAZADOS>{r}</RECHAZADOS>"));
+        let body = acept + &rech;
+        format!(
+            "<SII:RESPUESTA xmlns:SII=\"http://www.sii.cl/XMLSchema\"><SII:RESP_HDR>\
+<ESTADO>{codigo}</ESTADO><GLOSA>g</GLOSA></SII:RESP_HDR><SII:RESP_BODY>{body}</SII:RESP_BODY>\
+</SII:RESPUESTA>"
+        )
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    enum Clase {
+        Aceptado,
+        Rechazado,
+        EnProceso,
+    }
+
+    fn clase(codigo: &str, aceptados: Option<u32>, rechazados: Option<u32>) -> Clase {
+        let xml = estado_xml(codigo, aceptados, rechazados);
+        let estado = parse_estado_response(xml.as_bytes()).expect("valid status response");
+        assert_eq!(estado.codigo(), codigo);
+        match (
+            estado.is_aceptado(),
+            estado.is_rechazado(),
+            estado.is_en_proceso(),
+        ) {
+            (true, false, false) => Clase::Aceptado,
+            (false, true, false) => Clase::Rechazado,
+            (false, false, true) => Clase::EnProceso,
+            other => panic!("exactly one predicate must hold for {codigo}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_classify_epr_uses_counters() {
+        // EPR: rejected documents win, then accepted documents, otherwise still processing.
+        assert_eq!(clase("EPR", None, None), Clase::EnProceso);
+        assert_eq!(clase("EPR", Some(0), Some(0)), Clase::EnProceso);
+        assert_eq!(clase("EPR", Some(1), Some(0)), Clase::Aceptado);
+        assert_eq!(clase("EPR", Some(1), None), Clase::Aceptado);
+        assert_eq!(clase("EPR", Some(0), Some(1)), Clase::Rechazado);
+        assert_eq!(clase("EPR", Some(3), Some(1)), Clase::Rechazado);
+        assert_eq!(clase("epr", Some(2), Some(0)), Clase::Aceptado);
+    }
+
+    #[test]
+    fn test_classify_en_proceso_codes_ignore_counters() {
+        for codigo in ["REC", "PRD", "PDR", "-11", "EN PROCESO", "rec"] {
+            assert_eq!(clase(codigo, None, None), Clase::EnProceso, "{codigo}");
+            // Partial counters while the SII is still working never finish the envelope.
+            assert_eq!(
+                clase(codigo, Some(1), Some(0)),
+                Clase::EnProceso,
+                "{codigo}"
+            );
+            assert_eq!(
+                clase(codigo, Some(0), Some(1)),
+                Clase::EnProceso,
+                "{codigo}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_classify_aceptado_codes() {
+        for codigo in ["SOK", "CRT", "FOK", "0", "00", "ENVIO ACEPTADO", "sok"] {
+            assert_eq!(clase(codigo, None, None), Clase::Aceptado, "{codigo}");
+            assert_eq!(clase(codigo, Some(0), Some(0)), Clase::Aceptado, "{codigo}");
+        }
+    }
+
+    #[test]
+    fn test_classify_rechazado_codes() {
+        for codigo in [
+            "RCT",
+            "RFR",
+            "RSC",
+            "RCH",
+            "RXX",
+            "-3",
+            "rct",
+            "ENVIO RECHAZADO",
+        ] {
+            assert_eq!(clase(codigo, None, None), Clase::Rechazado, "{codigo}");
+            // An accepted count never turns an explicit rejection into acceptance.
+            assert_eq!(
+                clase(codigo, Some(1), Some(0)),
+                Clase::Rechazado,
+                "{codigo}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_classify_unknown_code_falls_back_to_counters() {
+        // A code the SDK does not know: any rejected document is a rejection (never
+        // reported as accepted), accepted documents alone mean accepted, nothing means pending.
+        assert_eq!(clase("XYZ", Some(0), Some(1)), Clase::Rechazado);
+        assert_eq!(clase("XYZ", Some(5), Some(2)), Clase::Rechazado);
+        assert_eq!(clase("XYZ", Some(1), Some(0)), Clase::Aceptado);
+        assert_eq!(clase("XYZ", Some(0), Some(0)), Clase::EnProceso);
+        assert_eq!(clase("XYZ", None, None), Clase::EnProceso);
+    }
+
+    #[test]
+    fn test_estado_predicates_are_exclusive() {
+        let d = parse_estado_response(estado_xml("SOK", None, None).as_bytes())
+            .expect("valid")
+            .detalle()
+            .clone();
+        let aceptado = EstadoEnvio::Aceptado(d.clone());
+        let rechazado = EstadoEnvio::Rechazado(d.clone());
+        let en_proceso = EstadoEnvio::EnProceso(d);
+        assert!(!aceptado.is_en_proceso());
+        assert!(!rechazado.is_en_proceso());
+        assert!(en_proceso.is_en_proceso());
+        assert!(!en_proceso.is_aceptado());
+        assert!(!en_proceso.is_rechazado());
+    }
+
+    #[test]
+    fn test_parse_estado_response_reads_every_field() {
+        let xml = "<SII:RESPUESTA xmlns:SII=\"http://www.sii.cl/XMLSchema\"><SII:RESP_HDR>\
+<TRACKID>4711</TRACKID><ESTADO>EPR</ESTADO><GLOSA>Envio Procesado</GLOSA>\
+<NUM_ATENCION>123 ( 2026/12/11 10:00:00)</NUM_ATENCION></SII:RESP_HDR><SII:RESP_BODY>\
+<TIPO_DOCTO>33</TIPO_DOCTO><INFORMADOS>4</INFORMADOS><ACEPTADOS>3</ACEPTADOS>\
+<RECHAZADOS>0</RECHAZADOS><REPAROS>1</REPAROS></SII:RESP_BODY></SII:RESPUESTA>";
+        let res = parse_estado_response(xml.as_bytes()).expect("valid");
+        let d = res.detalle();
+        assert_eq!(d.track_id, Some(TrackId::new("4711")));
+        assert_eq!(d.estado, "EPR");
+        assert_eq!(d.glosa, "Envio Procesado");
+        assert_eq!(d.tipo_docto, Some(33));
+        assert_eq!(d.informados, Some(4));
+        assert_eq!(d.aceptados, Some(3));
+        assert_eq!(d.rechazados, Some(0));
+        assert_eq!(d.reparos, Some(1));
+        assert_eq!(
+            d.num_atencion.as_deref(),
+            Some("123 ( 2026/12/11 10:00:00)")
+        );
+        assert_eq!(d.raw_xml.as_deref(), Some(xml));
+        // Repairs are counted, not a separate state.
+        assert!(res.is_aceptado());
+    }
+
+    #[test]
+    fn test_parse_estado_response_missing_optional_fields_are_none() {
+        let res = parse_estado_response(estado_xml("REC", None, None).as_bytes()).expect("valid");
+        let d = res.detalle();
+        assert_eq!(d.track_id, None);
+        assert_eq!(d.tipo_docto, None);
+        assert_eq!(d.informados, None);
+        assert_eq!(d.aceptados, None);
+        assert_eq!(d.rechazados, None);
+        assert_eq!(d.reparos, None);
+        assert_eq!(d.num_atencion, None);
+    }
+
+    #[test]
+    fn test_parse_estado_response_malformed_counters_are_none() {
+        let xml = "<RESPUESTA><ESTADO>EPR</ESTADO><TIPO_DOCTO>x</TIPO_DOCTO>\
+<INFORMADOS>-1</INFORMADOS><ACEPTADOS>uno</ACEPTADOS><RECHAZADOS>1.5</RECHAZADOS>\
+<REPAROS>?</REPAROS></RESPUESTA>";
+        let res = parse_estado_response(xml.as_bytes()).expect("valid");
+        let d = res.detalle();
+        assert_eq!(d.tipo_docto, None);
+        assert_eq!(d.informados, None);
+        assert_eq!(d.aceptados, None);
+        assert_eq!(d.rechazados, None);
+        assert_eq!(d.reparos, None);
+        assert!(res.is_en_proceso());
+    }
+
+    #[test]
+    fn test_parse_estado_response_first_estado_and_glosa_win() {
+        // The header ESTADO/GLOSA come first; later elements with the same name
+        // (e.g. per-document detail) must not overwrite them.
+        let xml = "<RESPUESTA><RESP_HDR><ESTADO>RCT</ESTADO><GLOSA>Rechazado por caratula</GLOSA>\
+</RESP_HDR><RESP_BODY><ESTADO>SOK</ESTADO><GLOSA>otra</GLOSA></RESP_BODY></RESPUESTA>";
+        let res = parse_estado_response(xml.as_bytes()).expect("valid");
+        assert!(res.is_rechazado());
+        assert_eq!(res.codigo(), "RCT");
+        assert_eq!(res.glosa(), "Rechazado por caratula");
+    }
+
+    #[test]
+    fn test_parse_estado_response_text_after_closing_tag_is_ignored() {
+        // Text that follows a closing tag belongs to the parent, not to the closed field.
+        let xml = "<RESPUESTA><ESTADO>EPR</ESTADO><ACEPTADOS>1</ACEPTADOS>\
+<RECHAZADOS>0</RECHAZADOS>9<TRACKID>77</TRACKID>X</RESPUESTA>";
+        let res = parse_estado_response(xml.as_bytes()).expect("valid");
+        assert_eq!(res.detalle().rechazados, Some(0));
+        assert_eq!(res.detalle().track_id, Some(TrackId::new("77")));
+        assert!(res.is_aceptado());
+    }
+
+    #[test]
+    fn test_parse_estado_response_malformed_or_truncated_is_xml_error() {
+        for xml in [
+            "<RESPUESTA><ESTADO>EPR</GLOSA></RESPUESTA>",
+            "<RESPUESTA><ESTADO>EPR</ESTADO></OTRO>",
+            "<RESPUESTA><GLOSA>sin estado</GLOSA></RESPUESTA>",
+            "<RESPUESTA><ESTADO>",
+            "",
+        ] {
+            let err = parse_estado_response(xml.as_bytes()).expect_err(xml);
+            assert!(matches!(err, Error::Xml(_)), "{xml}: {err:?}");
+        }
+        let err = parse_estado_response(&[0xff, 0xfe]).expect_err("not UTF-8");
+        assert!(matches!(err, Error::Xml(_)));
+    }
+
+    #[test]
+    fn test_upload_received_is_not_rechazado() {
+        let res = parse_upload_response(
+            b"<RECEPCIONDTE><RUTSENDER>1</RUTSENDER><STATUS>0</STATUS><TRACKID>55</TRACKID></RECEPCIONDTE>",
+        )
+        .expect("valid");
+        assert!(!res.is_rechazado());
+        assert_eq!(res.rechazo(), None);
+        assert_eq!(res, ResultadoUpload::Recibido(TrackId::new("55")));
+        let res = parse_upload_response(
+            b"<RECEPCIONDTE><STATUS>00</STATUS><TRACKID>56</TRACKID></RECEPCIONDTE>",
+        )
+        .expect("valid");
+        assert_eq!(res.track_id(), Some(&TrackId::new("56")));
+    }
+
+    #[test]
+    fn test_upload_status_zero_without_trackid_is_xml_error() {
+        let err = parse_upload_response(b"<RECEPCIONDTE><STATUS>0</STATUS></RECEPCIONDTE>")
+            .expect_err("no track id");
+        assert!(matches!(err, Error::Xml(_)));
+    }
+
+    #[test]
+    fn test_upload_rejection_keeps_first_detail() {
+        let res = parse_upload_response(
+            b"<RECEPCIONDTE><STATUS>7</STATUS><DETAIL>Primero</DETAIL><ERROR>Segundo</ERROR>\
+<GLOSA>Tercero</GLOSA></RECEPCIONDTE>",
+        )
+        .expect("rejection is a value");
+        assert_eq!(
+            res.rechazo(),
+            Some(&RechazoUpload {
+                status: "7".to_string(),
+                glosa: "Primero".to_string(),
+            })
+        );
+        assert_eq!(res.track_id(), None);
+        // ERROR alone (no DETAIL) is also used as the explanation; none at all is empty.
+        let res = parse_upload_response(
+            b"<RECEPCIONDTE><STATUS>1</STATUS><ERROR>Sin permiso</ERROR></RECEPCIONDTE>",
+        )
+        .expect("value");
+        assert_eq!(res.rechazo().map(|r| r.glosa.as_str()), Some("Sin permiso"));
+        let res = parse_upload_response(b"<RECEPCIONDTE><STATUS>3</STATUS></RECEPCIONDTE>")
+            .expect("value");
+        assert_eq!(res.rechazo().map(|r| r.glosa.as_str()), Some(""));
+    }
+
+    #[test]
+    fn test_upload_text_after_closing_tag_is_ignored() {
+        let res = parse_upload_response(
+            b"<RECEPCIONDTE><STATUS>0</STATUS>9<TRACKID>123</TRACKID>tail</RECEPCIONDTE>",
+        )
+        .expect("valid");
+        assert_eq!(res, ResultadoUpload::Recibido(TrackId::new("123")));
+    }
+
+    #[test]
+    fn test_upload_malformed_or_truncated_is_xml_error() {
+        for xml in [
+            &b"<RECEPCIONDTE><STATUS>0</STATUS><TRACKID>1</OTRO></RECEPCIONDTE>"[..],
+            b"<RECEPCIONDTE><STATUS>0</STATUS><TRACKID>1</TRACKID></OTRO>",
+            b"<RECEPCIONDTE><STATUS>",
+            b"",
+        ] {
+            let err = parse_upload_response(xml).expect_err("malformed");
+            assert!(matches!(err, Error::Xml(_)), "{err:?}");
+        }
+    }
+
+    #[test]
+    fn test_track_id_as_ref_is_the_id() {
+        let tid = TrackId::new("0042");
+        let s: &str = tid.as_ref();
+        assert_eq!(s, "0042");
+        assert_eq!(TrackId::from("x1").as_ref(), "x1");
+    }
 }
