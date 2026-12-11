@@ -17,3 +17,8 @@ caf-*.xml
 # Informes compilados: los publica .github/workflows/docs.yml (release docs-latest)
 docs/informes/**/*.pdf
 docs/informes/**/*.docx
+
+# Salidas locales de cargo mutants / cargo llvm-cov (TASK-QA-01)
+mutants.out/
+mutants.out.old/
+lcov.info

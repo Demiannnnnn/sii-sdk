@@ -1,0 +1,95 @@
+name: Quality
+
+# TASK-QA-01: line coverage (cargo-llvm-cov) and mutation testing (cargo-mutants).
+# Manual only: Actions > Quality > Run workflow. Both jobs upload their report as an artifact.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  coverage:
+    name: coverage (cargo llvm-cov)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+      - name: Run tests with coverage
+        run: |
+          mkdir -p coverage
+          cargo llvm-cov --workspace --all-features --lcov --output-path coverage/lcov.info
+      - name: Per-file summary
+        run: |
+          cargo llvm-cov report --summary-only | tee coverage/summary.txt
+          {
+            echo '### Line coverage (cargo llvm-cov)'
+            echo '```'
+            cat coverage/summary.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: error
+
+  mutants:
+    name: mutants (cargo mutants)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants
+      - name: Run cargo mutants on critical modules
+        # Dependencies are built with opt-level 3 (only for this run, via --config): RSA key generation in
+        # the test fixtures is ~10x slower unoptimized and dominates each mutant's test time.
+        # Exit codes: 0 all caught, 2 some mutants survived, 3 some timed out. Those are results to
+        # read in the report, not job failures. Any other code (1 usage, 4 baseline tests fail) fails.
+        run: |
+          set +e
+          cargo mutants --workspace --all-features --jobs 2 --output . \
+            --cargo-arg='--config=profile.dev.package."*".opt-level=3' \
+            -f 'crates/sii/src/ted.rs' \
+            -f 'crates/sii/src/signature.rs' \
+            -f 'crates/sii/src/caf.rs' \
+            -f 'crates/sii/src/types.rs' \
+            -f 'crates/sii/src/client.rs'
+          code=$?
+          set -e
+          {
+            echo '### Mutation testing (cargo mutants)'
+            for f in caught missed timeout unviable; do
+              echo "- $f: $(wc -l < "mutants.out/$f.txt" 2>/dev/null || echo 0)"
+            done
+            echo
+            echo 'Missed mutants:'
+            echo '```'
+            cat mutants.out/missed.txt 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          case "$code" in
+            0|2|3) exit 0 ;;
+            *) exit "$code" ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants
+          path: mutants.out/
+          if-no-files-found: error

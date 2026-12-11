@@ -7,7 +7,7 @@
 \titulo{Informe de pruebas}
 \titulocorto{Informe de pruebas}
 \version{0.1.0}
-\fecha{2026-12-08}
+\fecha{2026-12-11}
 \clasificacion{Público}
 \autor{raysac}
 
@@ -18,6 +18,7 @@
 \begin{controlversiones}
   \cvfila{1.0}{2026-12-07}{raysac}{Versión inicial (TASK-HDOC-04): estrategia, suites, cobertura por módulo, casos críticos, CI y resultados reales.}
   \cvfila{1.1}{2026-12-08}{raysac}{Incorporación de la suite \texttt{tests/tracing\_redaction.rs} (2 pruebas) y del workflow \texttt{.github/workflows/security.yml} (TASK-SEC-01).}
+  \cvfila{1.2}{2026-12-11}{raysac}{Cobertura de líneas y pruebas de mutación: workflow \texttt{quality.yml}, cómo correrlo y cifras de la primera corrida (TASK-QA-01).}
 \end{controlversiones}
 \clearpage
 
@@ -34,7 +35,9 @@
         memoria o simulador en \texttt{127.0.0.1}, reloj inyectado (\texttt{ManualClock}) y fixtures del repositorio.
   \item El CI corre en Ubuntu, macOS y Windows. Windows estaba en rojo desde el 2026-12-04 por fixtures convertidos
         a CRLF; lo corrige FIX-11 (\texttt{.gitattributes}).
-  \item No hay medición de cobertura de líneas ni pruebas de mutación todavía (\S\ref{sec:brechas}).
+  \item Cobertura de líneas del workspace: \textbf{75,5\,\%} (crate \texttt{sii}: 78,7\,\%). Pruebas de mutación
+        sobre timbre, firma, CAF, tipos y cliente: \textbf{366 de 507} mutantes viables detectados (72,2\,\%), 134
+        sobreviven y quedan asignados a TEST-01 a TEST-04 (\S\ref{sec:calidad}).
 \end{itemize}
 
 % =====================================================================
@@ -102,7 +105,8 @@ un defecto del producto.
 % =====================================================================
 \section{Cobertura por módulo}
 
-Sin herramienta de cobertura de líneas en el repositorio; la tabla cuenta las pruebas que ejercitan cada módulo.
+La tabla cuenta las pruebas que ejercitan cada módulo; la cobertura de líneas medida está en
+\S\ref{sec:calidad}.
 
 \begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.6cm}r>{\raggedright\arraybackslash}p{9.6cm}@{}}
 \toprule
@@ -122,6 +126,95 @@ Sin herramienta de cobertura de líneas en el repositorio; la tabla cuenta las p
 \texttt{client}, \texttt{transport} & 32 & 12 unitarias, \texttt{client\_transport.rs} y \texttt{simulator\_tests.rs} \\
 \bottomrule
 \end{longtable}
+
+% =====================================================================
+\section{Cobertura de líneas y mutación}\label{sec:calidad}
+
+\texttt{.github/workflows/quality.yml} corre solo a mano (Actions $\rightarrow$ Quality $\rightarrow$ Run workflow)
+y deja dos artefactos: \texttt{coverage} (\texttt{lcov.info} y el resumen por archivo) y \texttt{mutants}
+(directorio \texttt{mutants.out} de \texttt{cargo-mutants}). Para correrlo en local, con
+\texttt{cargo-llvm-cov} y \texttt{cargo-mutants} instalados y el componente \texttt{llvm-tools-preview}:
+
+\begin{itemize}
+  \item \texttt{cargo llvm-cov --workspace --all-features --lcov --output-path lcov.info} y luego
+        \texttt{cargo llvm-cov report --summary-only}.
+  \item \texttt{cargo mutants --workspace --all-features --cargo-arg='--config=profile.dev.package."*".opt-level=3'}
+        con \texttt{-f} para cada archivo: \texttt{crates/sii/src/\{ted,signature,caf,types,client\}.rs}.
+        Optimizar solo las dependencias baja la prueba de cada mutante de unos 70 a unos 4 segundos (la generación
+        de llaves RSA de las pruebas domina el tiempo); no cambia el código que se muta.
+\end{itemize}
+
+Cifras de la primera corrida: 2026-12-11, Linux x86\_64, Rust 1.97.0, \texttt{cargo-llvm-cov} 0.9.4 y
+\texttt{cargo-mutants} 27.1.0, rama \texttt{develop-AGENTS} (\texttt{e37f53e}). Las 167 pruebas pasan bajo
+instrumentación.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.2cm}rrr@{}}
+\caption{Cobertura de líneas por módulo del crate \texttt{sii}.}\label{tab:cobertura}\\
+\toprule
+\textbf{Archivo} & \textbf{Líneas} & \textbf{Sin ejecutar} & \textbf{Cobertura} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Archivo} & \textbf{Líneas} & \textbf{Sin ejecutar} & \textbf{Cobertura} \\
+\midrule
+\endhead
+\texttt{ted.rs} & 478 & 42 & 91,2\,\% \\
+\texttt{envio.rs} & 136 & 13 & 90,4\,\% \\
+\texttt{caf.rs} & 457 & 55 & 88,0\,\% \\
+\texttt{client.rs} & 508 & 70 & 86,2\,\% \\
+\texttt{transport.rs} & 255 & 46 & 82,0\,\% \\
+\texttt{signature.rs} & 918 & 168 & 81,7\,\% \\
+\texttt{cert\_loader.rs} & 91 & 18 & 80,2\,\% \\
+\texttt{libro.rs} & 532 & 118 & 77,8\,\% \\
+\texttt{auth.rs} & 227 & 51 & 77,5\,\% \\
+\texttt{codes.rs} & 190 & 52 & 72,6\,\% \\
+\texttt{types.rs} & 429 & 122 & 71,6\,\% \\
+\texttt{dte.rs} & 1.800 & 527 & 70,7\,\% \\
+\midrule
+\textbf{\texttt{sii}} & \textbf{6.021} & \textbf{1.282} & \textbf{78,7\,\%} \\
+\texttt{sii-sim} & 659 & 150 & 77,2\,\% \\
+\texttt{sii-cli} & 1.102 & 477 & 56,7\,\% \\
+\textbf{Workspace} & \textbf{7.782} & \textbf{1.909} & \textbf{75,5\,\%} \\
+\bottomrule
+\end{longtable}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.0cm}rrrrr@{}}
+\caption{Pruebas de mutación por archivo (\texttt{cargo mutants}).}\label{tab:mutantes}\\
+\toprule
+\textbf{Archivo} & \textbf{Detectados} & \textbf{Sobreviven} & \textbf{Tiempo agotado} & \textbf{No compilan} & \textbf{Puntaje} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Archivo} & \textbf{Detectados} & \textbf{Sobreviven} & \textbf{Tiempo agotado} & \textbf{No compilan} & \textbf{Puntaje} \\
+\midrule
+\endhead
+\texttt{signature.rs} & 108 & 19 & 1 & 12 & 84,4\,\% \\
+\texttt{caf.rs} & 75 & 15 & 1 & 8 & 82,4\,\% \\
+\texttt{ted.rs} & 43 & 11 & 1 & 15 & 78,2\,\% \\
+\texttt{types.rs} & 81 & 39 & 2 & 17 & 66,4\,\% \\
+\texttt{client.rs} & 59 & 50 & 2 & 23 & 53,2\,\% \\
+\midrule
+\textbf{Total} & \textbf{366} & \textbf{134} & \textbf{7} & \textbf{75} & \textbf{72,2\,\%} \\
+\bottomrule
+\end{longtable}
+
+El puntaje es detectados sobre mutantes viables (detectados, sobrevivientes y con tiempo agotado); los 7 con
+tiempo agotado son bucles infinitos o lecturas XML sin fin de documento, que en la práctica también se detectan.
+Grupos de sobrevivientes y su tarea:
+
+\begin{itemize}
+  \item \textbf{TEST-01} (\texttt{client.rs}, 50): \texttt{classify\_estado} (35) y el parseo de las respuestas de
+        estado y de subida; un cambio en la clasificación de un rechazo no falla ninguna prueba (ADR-04).
+  \item \textbf{TEST-02} (\texttt{signature.rs}, 19): canonicalización C14N, escape y etiquetas de apertura;
+        \texttt{canonicalize} puede devolver bytes vacíos sin que falle una prueba.
+  \item \textbf{TEST-03} (\texttt{caf.rs} y \texttt{ted.rs}, 26): CAF de un solo folio, rechazo de algoritmos de
+        firma no soportados en \texttt{verificar\_firma}, accesores de la llave RSA y del DD.
+  \item \textbf{TEST-04} (\texttt{types.rs}, 39): límites del RUT, predicados, operaciones y conversiones de
+        \texttt{Monto} y \texttt{parse\_timestamp}.
+\end{itemize}
+
+Ningún sobreviviente apunta a un defecto del producto: muestran casos que las pruebas no ejercitan. La lista
+exacta de cada grupo está en su archivo de tarea (\texttt{tasks/test/}).
 
 % =====================================================================
 \section{Casos críticos}
@@ -156,6 +249,7 @@ Sin herramienta de cobertura de líneas en el repositorio; la tabla cuenta las p
 \texttt{.github/workflows/docs.yml} compila los informes y los publica en la versión \texttt{docs-latest}.
 \texttt{.github/workflows/security.yml} ejecuta \texttt{cargo deny check advisories licenses bans sources} y
 \texttt{gitleaks} sobre el historial en cambios de dependencias y semanalmente.
+\texttt{.github/workflows/quality.yml} mide cobertura y mutación solo a mano (\S\ref{sec:calidad}).
 
 Además, antes de integrar cada rama se corre la verificación del ecosistema: formato, \emph{clippy}, pruebas,
 guardia de pruebas (detecta pruebas borradas o debilitadas), documentación y deriva código–documentación.
@@ -166,8 +260,9 @@ guardia de pruebas (detecta pruebas borradas o debilitadas), documentación y de
 \begin{enumerate}
   \item \textbf{Sin pruebas contra el SII real:} el ambiente de certificación (maullin) requiere certificado y CAF
         reales (CERT-99, del dueño).
-  \item \textbf{Sin cobertura de líneas} (\texttt{cargo-llvm-cov}) ni \textbf{pruebas de mutación}
-        (\texttt{cargo-mutants}); planificado en QA-01 (\texttt{tasks/qa/}).
+  \item \textbf{134 mutantes sobrevivientes} en timbre, firma, CAF, tipos y cliente (\S\ref{sec:calidad});
+        planificado en TEST-01 a TEST-04 (\texttt{tasks/test/}). La mutación aún no cubre \texttt{dte},
+        \texttt{envio}, \texttt{libro}, \texttt{auth} ni \texttt{transport}, y la cobertura no tiene umbral en CI.
   \item \textbf{Vectores comunes del ecosistema} (\texttt{raysac-kit/vectores/cl}) aún no se usan en este repositorio.
   \item \textbf{Windows} quedó sin verificar en CI desde el 2026-12-04 hasta FIX-11.
 \end{enumerate}
@@ -178,6 +273,7 @@ guardia de pruebas (detecta pruebas borradas o debilitadas), documentación y de
 \begin{glosario}
   \termino{Doc-test}{Ejemplo de la documentación de Rust que se compila y ejecuta como prueba.}
   \termino{Fixture}{Archivo de referencia con el que se compara la salida.}
+  \termino{Mutante}{Copia del código con un cambio pequeño (un operador, un valor de retorno); si ninguna prueba falla, el mutante sobrevive.}
   \termino{Proptest}{Prueba de propiedades con entradas generadas al azar.}
 \end{glosario}
 
