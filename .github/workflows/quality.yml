@@ -27,7 +27,9 @@ jobs:
         with:
           tool: cargo-llvm-cov
       - name: Run tests with coverage
-        run: cargo llvm-cov --workspace --all-features --lcov --output-path coverage/lcov.info
+        run: |
+          mkdir -p coverage
+          cargo llvm-cov --workspace --all-features --lcov --output-path coverage/lcov.info
       - name: Per-file summary
         run: |
           cargo llvm-cov report --summary-only | tee coverage/summary.txt
