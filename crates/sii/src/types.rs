@@ -770,6 +770,159 @@ mod tests {
         assert!(Monto::parse("").is_err());
     }
 
+    // --- TASK-TEST-04: RUT limits and body format, Monto predicates/arithmetic/conversions, timestamps ---
+
+    /// Builds `"{body}-{dv}"` with the correct check digit, so only the body decides validity.
+    fn with_dv(body: &str) -> String {
+        let number: u32 = body
+            .chars()
+            .filter(char::is_ascii_digit)
+            .collect::<String>()
+            .parse()
+            .unwrap();
+        format!("{body}-{}", compute_dv(number))
+    }
+
+    #[test]
+    fn test_rut_from_number_limits() {
+        assert_eq!(Rut::from_number(0), Err(Error::InvalidRut));
+        let one = Rut::from_number(1).expect("1 is the smallest body");
+        assert_eq!((one.number(), one.dv()), (1, '9'));
+        let max = Rut::from_number(99_999_999).expect("8-digit maximum");
+        assert_eq!(max.number(), 99_999_999);
+        assert_eq!(max.dv(), compute_dv(99_999_999));
+        assert_eq!(Rut::from_number(100_000_000), Err(Error::InvalidRut));
+        assert_eq!(Rut::from_number(u32::MAX), Err(Error::InvalidRut));
+        assert_eq!(
+            Rut::from_number(76_086_428).expect("valid").to_string(),
+            "76086428-5"
+        );
+    }
+
+    #[test]
+    fn test_rut_body_with_correct_dv_valid_formats() {
+        for body in ["100.000", "1.000", "99.999.999", "99999999", "1"] {
+            let input = with_dv(body);
+            assert!(Rut::parse(&input).is_ok(), "should accept {input}");
+        }
+    }
+
+    #[test]
+    fn test_rut_body_with_correct_dv_invalid_formats() {
+        for body in [
+            ".123.456",    // dot at the start
+            "123.456.",    // dot at the end
+            "12..345",     // empty group
+            "1234.567",    // first group longer than 3
+            "1.234.56",    // last group shorter than 3
+            "1.2345.678",  // middle group longer than 3
+            "123456789",   // more than 8 digits
+            "123.456.789", // more than 8 digits with dots
+            "01234567",    // leading zero
+            "0.123.456",   // leading zero with dots
+            "00",          // zero
+        ] {
+            let input = with_dv(body);
+            assert_eq!(
+                Rut::parse(&input),
+                Err(Error::InvalidRut),
+                "should reject {input}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_rut_format_with_dots_groups() {
+        assert_eq!(Rut::from_number(1).unwrap().format_with_dots(), "1-9");
+        let r = Rut::from_number(123_456).unwrap();
+        assert_eq!(r.format_with_dots(), format!("123.456-{}", r.dv()));
+        let r = Rut::from_number(1_234_567).unwrap();
+        assert_eq!(r.format_with_dots(), format!("1.234.567-{}", r.dv()));
+        let r = Rut::from_number(12_345_678).unwrap();
+        assert_eq!(r.format_with_dots(), "12.345.678-5");
+    }
+
+    #[test]
+    fn test_monto_sign_predicates() {
+        let neg = Monto::from_pesos(-1);
+        let zero = Monto::from_pesos(0);
+        let pos = Monto::from_pesos(1);
+        assert_eq!(
+            (neg.is_negative(), neg.is_zero(), neg.is_positive()),
+            (true, false, false)
+        );
+        assert_eq!(
+            (zero.is_negative(), zero.is_zero(), zero.is_positive()),
+            (false, true, false)
+        );
+        assert_eq!(
+            (pos.is_negative(), pos.is_zero(), pos.is_positive()),
+            (false, false, true)
+        );
+    }
+
+    #[test]
+    fn test_monto_checked_arithmetic_results() {
+        let ten = Monto::from_pesos(10);
+        assert_eq!(
+            ten.checked_sub(Monto::from_pesos(3)),
+            Some(Monto::from_pesos(7))
+        );
+        assert_eq!(
+            ten.checked_sub(Monto::from_pesos(15)),
+            Some(Monto::from_pesos(-5))
+        );
+        assert_eq!(ten.checked_mul(3), Some(Monto::from_pesos(30)));
+        assert_eq!(ten.checked_mul(-2), Some(Monto::from_pesos(-20)));
+        assert_eq!(Monto::from_pesos(i64::MIN).checked_mul(-1), None);
+        assert_eq!(ten.checked_div(3), Some(Monto::from_pesos(3)));
+        assert_eq!(ten.checked_div(-5), Some(Monto::from_pesos(-2)));
+        assert_eq!(ten.checked_div(0), None);
+        assert_eq!(Monto::from_pesos(i64::MIN).checked_div(-1), None);
+    }
+
+    #[test]
+    fn test_monto_conversions_keep_the_value() {
+        assert_eq!("1.234".parse::<Monto>(), Ok(Monto::from_pesos(1_234)));
+        assert_eq!("-7".parse::<Monto>(), Ok(Monto::from_pesos(-7)));
+        assert!("x".parse::<Monto>().is_err());
+        assert_eq!(Monto::from(42_i64).as_pesos(), 42);
+        assert_eq!(Monto::from(-42_i64).as_pesos(), -42);
+        assert_eq!(Monto::from(42_u32).as_pesos(), 42);
+        assert_eq!(Monto::from(u32::MAX).as_pesos(), i64::from(u32::MAX));
+        assert_eq!(Monto::try_from(42_u64), Ok(Monto::from_pesos(42)));
+        assert!(Monto::try_from(u64::MAX).is_err());
+        assert_eq!(Monto::try_from(42_usize), Ok(Monto::from_pesos(42)));
+    }
+
+    #[test]
+    fn test_parse_timestamp_separators() {
+        let ts = parse_timestamp("2026-10-21T15:30:05").expect("valid timestamp");
+        assert_eq!(format_timestamp(&ts), "2026-10-21T15:30:05");
+        for bad in [
+            "2026-10-21 15:30:05",
+            "2026-10-21T15:30:05T",
+            "2026-10-21T15-30-05",
+            "2026-10-21T15:30",
+            "2026-10-21T15:30:05:00",
+        ] {
+            assert!(
+                matches!(parse_timestamp(bad), Err(Error::InvalidDate(_))),
+                "should reject {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_manual_clock_set_time_is_observed() {
+        let t1 = parse_timestamp("2026-01-01T00:00:00").unwrap();
+        let t2 = parse_timestamp("2026-12-11T10:20:30").unwrap();
+        let mut clock = ManualClock::new(t1);
+        assert_eq!(clock.now(), t1);
+        clock.set_time(t2);
+        assert_eq!(clock.now(), t2);
+    }
+
     proptest! {
         #[test]
         fn test_rut_modulo_11_proptest(body in 1u32..=99_999_999u32) {
