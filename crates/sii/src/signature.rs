@@ -1372,4 +1372,182 @@ mod tests {
         let ok = verify(tampered_str.as_bytes()).expect("verify tampered sig");
         assert!(!ok, "tampered signature must fail verification");
     }
+
+    // --- TASK-TEST-02: Canonical XML 1.0 (W3C REC-xml-c14n-20010315) output, byte by byte ---
+
+    fn c14n(xml: &str) -> String {
+        String::from_utf8(canonicalize(xml.as_bytes()).expect("c14n")).expect("utf-8")
+    }
+
+    fn c14n_node(xml: &str, id: Option<&str>, default_ns: Option<&str>) -> String {
+        String::from_utf8(canonicalize_node(xml.as_bytes(), id, default_ns).expect("c14n"))
+            .expect("utf-8")
+    }
+
+    #[test]
+    fn test_c14n_document_exact_bytes() {
+        // C14N §2.3: empty elements become start/end pairs, attributes are sorted,
+        // comments are dropped and CDATA sections become escaped character data.
+        assert_eq!(
+            c14n("<r b=\"2\" a=\"1\"><e/><t>x</t><!-- c --><![CDATA[a<b&c>d]]></r>"),
+            "<r a=\"1\" b=\"2\"><e></e><t>x</t>a&lt;b&amp;c&gt;d</r>"
+        );
+        assert_eq!(c14n("<a></a>"), "<a></a>");
+    }
+
+    #[test]
+    fn test_c14n_namespace_declarations_precede_attributes() {
+        // C14N §2.2: namespace nodes first (default namespace, then by prefix), then attributes.
+        assert_eq!(
+            c14n("<r xmlns:b=\"urn:b\" z=\"1\" xmlns=\"urn:d\" xmlns:a=\"urn:a\" a=\"2\"></r>"),
+            "<r xmlns=\"urn:d\" xmlns:a=\"urn:a\" xmlns:b=\"urn:b\" a=\"2\" z=\"1\"></r>"
+        );
+        assert_eq!(
+            c14n("<r xmlns:c=\"urn:c\" xmlns:b=\"urn:b\" xmlns=\"urn:d\"/>"),
+            "<r xmlns=\"urn:d\" xmlns:b=\"urn:b\" xmlns:c=\"urn:c\"></r>"
+        );
+        assert_eq!(
+            c14n("<r xmlns:b=\"urn:b\" xmlns=\"urn:d\"/>"),
+            "<r xmlns=\"urn:d\" xmlns:b=\"urn:b\"></r>"
+        );
+    }
+
+    #[test]
+    fn test_c14n_text_escaping() {
+        // C14N §2.3: in text, & < > are escaped and #xD becomes &#xD;; a CRLF
+        // line break is normalized to #xA by the XML processor.
+        assert_eq!(
+            c14n("<t>x &amp; y &lt; z &gt; w \"q\" 'a'</t>"),
+            "<t>x &amp; y &lt; z &gt; w \"q\" 'a'</t>"
+        );
+        assert_eq!(c14n("<t>a&#13;b</t>"), "<t>a&#xD;b</t>");
+        assert_eq!(c14n("<t>a\r\nb</t>"), "<t>a\nb</t>");
+        assert_eq!(c14n("<t>a\nb</t>"), "<t>a\nb</t>");
+    }
+
+    #[test]
+    fn test_c14n_attribute_escaping() {
+        // C14N §2.3: in attribute values, & < " #x9 #xA #xD are escaped; > and ' are not.
+        assert_eq!(
+            c14n("<r a=\"x&amp;y&lt;z&quot;w&#9;&#10;&#13;&gt;'\"/>"),
+            "<r a=\"x&amp;y&lt;z&quot;w&#x9;&#xA;&#xD;>'\"></r>"
+        );
+    }
+
+    #[test]
+    fn test_c14n_node_cdata_only_inside_target_and_outside_signature() {
+        let xml = "<root><![CDATA[out]]><Doc ID=\"T\"><![CDATA[in<]]>\
+<Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\"><X><![CDATA[sig]]></X></Signature>\
+</Doc><![CDATA[after]]></root>";
+        assert_eq!(
+            c14n_node(xml, Some("T"), None),
+            "<Doc ID=\"T\">in&lt;</Doc>"
+        );
+    }
+
+    #[test]
+    fn test_c14n_node_adds_in_scope_default_namespace_to_root_only() {
+        let ns = "http://www.w3.org/2000/09/xmldsig#";
+        assert_eq!(
+            c14n_node(
+                "<SignedInfo xmlns:ds=\"urn:x\"><A/></SignedInfo>",
+                None,
+                Some(ns)
+            ),
+            format!("<SignedInfo xmlns=\"{ns}\" xmlns:ds=\"urn:x\"><A></A></SignedInfo>")
+        );
+        // An explicit default namespace on the root is kept, never duplicated.
+        assert_eq!(
+            c14n_node(
+                "<SignedInfo xmlns=\"urn:own\"><A/></SignedInfo>",
+                None,
+                Some(ns)
+            ),
+            "<SignedInfo xmlns=\"urn:own\"><A></A></SignedInfo>"
+        );
+    }
+
+    #[test]
+    fn test_c14n_errors() {
+        let err = canonicalize(b"<a><b></a>").expect_err("mismatched end tag");
+        assert!(matches!(err, Error::Xml(_)), "{err:?}");
+        let err = canonicalize_node(b"<a><b>x</c></a>", Some("T"), None).expect_err("malformed");
+        assert!(matches!(err, Error::Xml(_)), "{err:?}");
+        let err = canonicalize_node(b"<a><b ID=\"U\"/></a>", Some("T"), None)
+            .expect_err("target missing");
+        assert!(matches!(err, Error::Signature(_)), "{err:?}");
+    }
+
+    #[test]
+    fn test_extract_documento_id() {
+        assert_eq!(
+            extract_documento_id(b"<DTE><Documento ID=\"F1T33\"><X/></Documento></DTE>")
+                .expect("id"),
+            "F1T33"
+        );
+        let err =
+            extract_documento_id(b"<DTE><Documento><X/></Documento></DTE>").expect_err("no ID");
+        assert!(matches!(err, Error::Signature(_)), "{err:?}");
+        let err = extract_documento_id(b"<DTE><Otro/></DTE>").expect_err("no Documento");
+        assert!(matches!(err, Error::Signature(_)), "{err:?}");
+        let err = extract_documento_id(b"").expect_err("empty");
+        assert!(matches!(err, Error::Signature(_)), "{err:?}");
+        let err = extract_documento_id(b"<DTE><A></B><Documento ID=\"x\"/></DTE>")
+            .expect_err("malformed before Documento");
+        assert!(matches!(err, Error::Xml(_)), "{err:?}");
+    }
+
+    fn fixture_cert() -> X509Certificate {
+        X509Certificate::from_pem(include_str!("../tests/fixtures/test-cert.txt"))
+            .expect("fixture cert")
+    }
+
+    #[test]
+    fn test_key_info_with_wrapped_x509_certificate_only() {
+        let cert = fixture_cert();
+        let b64 = BASE64_STANDARD.encode(cert.raw_der());
+        // XMLDSig writes the base64 DER wrapped in lines; whitespace must be ignored.
+        let wrapped: Vec<&str> = b64
+            .as_bytes()
+            .chunks(64)
+            .map(|c| std::str::from_utf8(c).expect("ascii"))
+            .collect();
+        let key_info = format!(
+            "<KeyInfo><X509Data><X509Certificate>\n{}\n</X509Certificate></X509Data></KeyInfo>",
+            wrapped.join("\n")
+        );
+        let key = extract_public_key_from_key_info(&key_info).expect("key from certificate");
+        assert_eq!(key, cert.public_key().expect("public key"));
+    }
+
+    #[test]
+    fn test_key_info_incomplete_is_error() {
+        assert!(extract_public_key_from_key_info("<KeyInfo></KeyInfo>").is_err());
+        assert!(
+            extract_public_key_from_key_info(
+                "<KeyInfo><KeyValue><RSAKeyValue><Modulus>AQAB</Modulus></RSAKeyValue></KeyValue></KeyInfo>"
+            )
+            .is_err()
+        );
+        assert!(
+            extract_public_key_from_key_info(
+                "<KeyInfo><X509Data><X509Certificate>no-base64!</X509Certificate></X509Data></KeyInfo>"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn test_x509_certificate_debug_is_redacted_but_not_empty() {
+        let cert = fixture_cert();
+        let dbg = format!("{cert:?}");
+        assert!(dbg.starts_with("X509Certificate"), "{dbg}");
+        assert!(
+            dbg.contains(&format!("der_len: {}", cert.raw_der().len())),
+            "{dbg}"
+        );
+        assert!(dbg.contains("key_bits: 256"), "{dbg}");
+        let modulus = BASE64_STANDARD.encode(cert.public_key().expect("key").n().to_bytes_be());
+        assert!(!dbg.contains(&modulus), "{dbg}");
+    }
 }
