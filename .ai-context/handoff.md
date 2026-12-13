@@ -1,5 +1,11 @@
 # Handoff — sii-sdk
 
+> **Rama de trabajo desde 2026-12-13: `develop-AGENTS-skip-ci`** (ADR-0013 de `ecosistema-arquitectura`). Por la
+> escasez de minutos de GitHub Actions, cada tarea sale de esa rama en `dev/<id>-<tema>`, se verifica completa en
+> local (AGENTS.md §9) y se mergea con git en `develop-AGENTS-skip-ci`, con `[skip ci]` en todos los commits y sin
+> PR. El dueño la pasará más adelante a `develop-AGENTS` con un PR (ahí corre Actions).
+
+
 Léelo al retomar en otra sesión o equipo. Resumen vivo del estado y la forma de trabajo.
 
 ## Estado (2026-11-22)
