@@ -91,3 +91,9 @@ tasks/
 |:--|:--|:--|:--|
 | [QA-01](qa/task-01-cobertura-mutacion.md) | Cobertura de líneas y pruebas de mutación (`workflow_dispatch`) | — | ⬜ |
 | [SEC-01](sec/task-01-auditoria-dependencias.md) | `cargo audit`/`deny`, gitleaks, RUSTSEC-2023-0071 y `SECURITY.md` | — | ⬜ |
+
+## Intercambio (para la certificación, 2026-12-26)
+
+| ID | Tarea | Depende de | Estado |
+|:--|:--|:--|:--|
+| [INTER-01](inter/task-01-intercambio.md) | Leer un `EnvioDTE` recibido; `RespuestaDTE` (recepción y resultado) y `EnvioRecibos` | SIG-01, ENVIO-01 | ⬜ |
