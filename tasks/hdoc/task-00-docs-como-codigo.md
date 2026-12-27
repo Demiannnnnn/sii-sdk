@@ -20,7 +20,7 @@ se versionan), y hay un mapa código→docs que detecta automáticamente cuándo
 2. Crear `docs/docs-map.tsv` ajustado a la estructura REAL del repo: una línea por área de código
    (`<patrón>\t<docs separados por coma>`), cubriendo como mínimo rutas/handlers HTTP, modelo de datos y
    migraciones, reglas de negocio/cálculo, autenticación/seguridad, configuración (`.env.example`, config),
-   despliegue (`fly.toml`, Dockerfile, CI), UI/páginas y librería pública. Los docs destino son prefijos de
+   despliegue (`compose.yaml`, Dockerfile, CI), UI/páginas y librería pública. Los docs destino son prefijos de
    ruta: `docs/diagramas/fuentes/<x>.puml`, `docs/informes/<slug>/`, `docs/api/`, `README.md`,
    `.ai-context/<x>.md`. Incluir informes aún planificados (HDOC-02..04) con su ruta final.
 3. **Auditoría de vigencia** (lo más importante): comparar README, `.puml`, `docs/md/`, `.ai-context/`

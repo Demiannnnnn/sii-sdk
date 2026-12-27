@@ -154,7 +154,7 @@ OK: toda la documentación generada está al día y se regenera sin errores.
 
 ### Decisiones
 - Se implementaron 10 diagramas PlantUML fieles al código del producto (rutas, tipos de dominio, traits `Signer`/`Certificate`/`Transport`, métodos de builders y enums de estado).
-- No se crearon `modelo-datos.puml` (aplicable a repos con base de datos/migraciones) ni `despliegue.puml` (aplicable a servicios/aplicaciones con infraestructura como Fly.io o VPS), dado que `sii-sdk` es una biblioteca pura sans-IO con CLI.
+- No se crearon `modelo-datos.puml` (aplicable a repos con base de datos/migraciones) ni `despliegue.puml` (aplicable a servicios/aplicaciones con infraestructura como la plataforma de contenedores o VPS), dado que `sii-sdk` es una biblioteca pura sans-IO con CLI.
 - No se generaron archivos `.tex` de informes en esta tarea, ya que su creación y compilación corresponden a las tareas especializadas HDOC-02, HDOC-03 y HDOC-04. La tabla de documentación de `README.md` enlaza a las rutas futuras correspondientes.
 
 ### Pendientes/bloqueos

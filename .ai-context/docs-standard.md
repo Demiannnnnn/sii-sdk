@@ -67,7 +67,7 @@ encabezado/pie con número de página, glosario y referencias. Figuras = los PNG
 | `informe-seguridad` | Modelo de amenazas (STRIDE), activos, superficies, controles implementados con referencia a `constraints.md` (`SEC-*`), cifrado, gestión de secretos, auditoría, respuesta a incidentes | todos |
 | `documento-api` | Cómo acceder a Swagger UI, autenticación, convenciones (errores, paginación, versionado), endpoint por endpoint con ejemplos de petición/respuesta, códigos de error, límites de tasa | repos con API HTTP |
 | `guia-integracion` | Instalación, ejemplos de uso completos, API pública, manejo de errores, versionado semántico, compatibilidad | librerías (`sii-sdk`, `transbank-SDK`, `previred-cotizaciones`) |
-| `documento-despliegue` | Infraestructura (Fly.io, BD, dominios), variables y secretos, primer despliegue paso a paso, migraciones, respaldos y restauración, monitoreo, rollback, runbook de incidentes | servicios y apps |
+| `documento-despliegue` | Infraestructura (la plataforma de contenedores, BD, dominios), variables y secretos, primer despliegue paso a paso, migraciones, respaldos y restauración, monitoreo, rollback, runbook de incidentes | servicios y apps |
 | `informe-pruebas` | Estrategia, pirámide, cobertura por módulo, casos críticos, cómo correr cada suite, CI, resultados actuales reales | todos |
 | `manual-usuario` | Por rol, tarea por tarea, con capturas o diagramas | productos con UI |
 
