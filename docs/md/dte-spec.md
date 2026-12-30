@@ -38,10 +38,15 @@ Un `<DTE version="1.0">` contiene un `<Documento ID="...">` con, a grandes rasgo
   - `Emisor`: `RUTEmisor`, `RznSoc`, `GiroEmis`, `Acteco`, dirección, comuna.
   - `Receptor`: `RUTRecep`, `RznSocRecep`, dirección (en boleta el receptor puede ir mínimo).
   - `Totales`: `MntNeto`, `IVA` (19 % en afecto), `MntExe` (exento), `MntTotal`. Para 34/41 no hay IVA.
-- `Detalle` (1..n): `NroLinData`, `NmbItem`, `QtyItem`, `PrcItem`, `MontoItem`, indicador de exención si aplica.
-- `Referencia` (0..n): obligatoria en nota de crédito (61) y débito (56): `TpoDocRef`, `FolioRef`, `FchRef`, `CodRef`, `RazonRef`.
+  - En boletas el emisor se escribe `RznSocEmisor` y `GiroEmisor`, no hay `Acteco` ni `TasaIVA`, `IndServicio` es obligatorio, y
+    `IndMntNeto` = 2 avisa que las líneas van sin IVA (sin él, van con IVA incluido).
+- `Detalle` (1..n): `NroLinDet`, `NmbItem`, `QtyItem`, `PrcItem`, `DescuentoPct`, `DescuentoMonto`, `MontoItem`, indicador de exención si
+  aplica. Con descuento en porcentaje, el monto del descuento es obligatorio.
+- `DscRcgGlobal` (0..20): descuento o recargo global, en `%` o en `$`, sobre lo afecto o (`IndExeDR` = 1) lo exento.
+- `Referencia` (0..40): obligatoria en nota de crédito (61) y débito (56): `TpoDocRef`, `FolioRef`, `FchRef`, `CodRef`, `RazonRef`. En el
+  set de certificación la primera referencia es `SET` con la razón `CASO <número>`, sin `CodRef`.
 - `TED` (ver §4).
-- `TmstFirma`.
+- `TmstFirma`: obligatoria; la escribe `DteTimbrado::to_xml` con el instante del timbre.
 - `Signature` XMLDSig del documento (ver §6).
 
 **Reglas que el SDK valida (DTE-02):**

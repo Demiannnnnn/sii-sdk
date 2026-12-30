@@ -19,8 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Error::EnvioSinFirma` without sending any request.
 - `sii` CLI: `envio enviar` reports an SII upload rejection with its `STATUS` and glosa.
 
+- `Detalle`, `IdDoc` and `Dte` have new public fields (discounts, `ind_mnt_neto`, `descuentos_globales`); code that builds them
+  field by field must add them (TASK-FIX-13).
+- Boletas (39, 41) follow their own official format: `RznSocEmisor`, `GiroEmisor`, `IndServicio`, and no `Acteco` nor `TasaIVA`
+  (TASK-FIX-13).
+
 ### Fixed
 
+- A stamped document carries `TmstFirma`, mandatory in every DTE; `FmaPago` goes before `FchVenc` (TASK-FIX-13).
+- A credit or debit note accepts complementary references without `CodRef`, such as `SET` (TASK-FIX-13).
 - Documents with accents can be stamped and signed: the stamp is inserted in the encoding of the document, and the final file
   carries the exact bytes that were signed (TASK-FIX-12).
 - Envelope and ledger signatures follow inclusive Canonical XML 1.0 in place: they cover the inherited namespaces and the
@@ -30,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Line discounts (`Detalle::descuento`) and global discounts and surcharges (`Dte::con_descuentos_globales`) (TASK-FIX-13).
 - `sii::intercambio`: read an `EnvioDTE` from another issuer and answer with `RespuestaDTE` and `EnvioRecibos` (TASK-INTER-01).
 - `EnvioDte::con_receptor`, `EnvioBoleta::con_receptor`, and `codificar_iso_8859_1`.
 - `sii_sim::envio_de_otro_contribuyente`: test envelopes from another taxpayer.
