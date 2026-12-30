@@ -69,6 +69,9 @@ pub struct EnvioBoleta {
     rut_receptor: Option<Rut>,
 }
 
+/// Most boletas the SII receives in one envelope (*Instructivo Técnico Boleta Electrónica*).
+pub const MAX_BOLETAS_POR_ENVIO: usize = 500;
+
 /// Converts a document that declares ISO-8859-1 to that encoding.
 ///
 /// The crate builds and signs documents in UTF-8. [`crate::SiiClient`] converts them when uploading;
@@ -172,7 +175,7 @@ fn build_envelope(
 }
 
 macro_rules! envelope_impl {
-    ($ty:ident, $root:literal, $schema:literal, $accepts:ident, $reject_msg:literal) => {
+    ($ty:ident, $root:literal, $schema:literal, $accepts:ident, $reject_msg:literal, $max:expr) => {
         impl $ty {
             /// Creates a new envelope builder.
             ///
@@ -244,10 +247,17 @@ macro_rules! envelope_impl {
             /// # Errors
             ///
             /// Returns [`Error::DteValidation`] if `tipo` does not belong in this envelope
-            /// kind or the XML does not start with `<DTE>`.
+            /// kind, the envelope is full (see [`MAX_BOLETAS_POR_ENVIO`]) or the XML does not
+            /// start with `<DTE>`.
             pub fn agregar(&mut self, tipo: TipoDte, signed_dte_xml: &[u8]) -> Result<(), Error> {
                 if !tipo.$accepts() {
                     return Err(Error::DteValidation($reject_msg.into()));
+                }
+                let max: Option<usize> = $max;
+                if max.is_some_and(|max| self.documentos.len() >= max) {
+                    return Err(Error::DteValidation(
+                        "the envelope already holds the most documents the SII receives".into(),
+                    ));
                 }
                 let xml = strip_xml_declaration(signed_dte_xml)?;
                 self.documentos.push(EnvelopeDoc { tipo, xml });
@@ -322,12 +332,14 @@ envelope_impl!(
     "EnvioDTE",
     "EnvioDTE_v10.xsd",
     is_envio_dte,
-    "boletas (39/41) must be sent in an EnvioBOLETA, not EnvioDTE"
+    "boletas (39/41) must be sent in an EnvioBOLETA, not EnvioDTE",
+    None
 );
 envelope_impl!(
     EnvioBoleta,
     "EnvioBOLETA",
     "EnvioBOLETA_v11.xsd",
     is_envio_boleta,
-    "only boletas (39/41) may be sent in an EnvioBOLETA"
+    "only boletas (39/41) may be sent in an EnvioBOLETA",
+    Some(MAX_BOLETAS_POR_ENVIO)
 );

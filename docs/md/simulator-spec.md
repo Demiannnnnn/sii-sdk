@@ -131,6 +131,13 @@ para peticiones dirigidas a `https://maullin.sii.cl/...`, `https://palena.sii.cl
   </RECEPCIONDTE>
   ```
 
+### 2.3.1 Boletas (`/recursos/v1/boleta.electronica.*`, BOLETA-01)
+
+- Semilla y token con los mismos XML de §2.1 y §2.2; el token es otro (`SIM_BOLETA_79009845`) y el de facturas recibe `401`.
+- `POST …/boleta.electronica.envio`: mismas partes que §2.3. Responde JSON con `trackid` y `estado: "REC"`; con `UploadRechazado`, `400`.
+- `GET …/boleta.electronica.envio/{rut}-{dv}-{trackid}`: JSON con `estado`, `estadistica` y, si hay rechazos, `detalle_rep_rech`. Usa
+  los mismos escenarios y estados por Track ID que §2.4.
+
 ### 2.4 Consulta de Estado (`.../DTEWS/QueryEstUp.jws`)
 
 - **Método:** `POST`

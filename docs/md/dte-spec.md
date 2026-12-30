@@ -108,6 +108,20 @@ de `[D, H]` es `Err` (CAF-01).
 - **Estado:** consultar por `TrackID` → `Aceptado` | `Rechazado` | `EnProceso` + detalle (ADR-04: el rechazo
   es un valor, no un `Err`).
 
+**Boletas en producción (BOLETA-01).** No van por `DTEUpload`: tienen servicios REST propios, con semilla y token propios, hasta 500
+boletas por envío y un número de envío de 15 dígitos (*Instructivo Técnico Boleta Electrónica* del SII). Los usa `BoletaClient`:
+
+| Paso | Certificación | Producción |
+|:--|:--|:--|
+| `GET /recursos/v1/boleta.electronica.semilla` y `POST …token` | `apicert.sii.cl` | `api.sii.cl` |
+| `POST /recursos/v1/boleta.electronica.envio` (`multipart`, respuesta JSON) | `pangal.sii.cl` | `rahue.sii.cl` |
+| `GET /recursos/v1/boleta.electronica.envio/{rut}-{dv}-{trackid}` | `apicert.sii.cl` | `api.sii.cl` |
+
+Los servidores, las rutas y el JSON de la carga salen de ejemplos publicados; **la ruta y el JSON de la consulta de estado hay que
+confirmarlos con la especificación del SII** antes de producción. La certificación de boletas sigue por `DTEUpload`, según integradores.
+
+El resumen diario de ventas (RCOF, después RVD) ya no se envía: la Res. Ex. SII N° 53 de 2022 lo eliminó desde el 1 de agosto de 2022.
+
 ## 8. Libro de compra/venta (IECV, LIBRO-01)
 
 `<LibroCompraVenta>` con `EnvioLibro`/`Caratula` (periodo, RUT, tipo de operación) y el detalle o resumen de

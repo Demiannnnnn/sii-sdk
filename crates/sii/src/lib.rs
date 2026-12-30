@@ -110,6 +110,7 @@
 //! ```
 
 pub mod auth;
+pub mod boleta_api;
 pub mod caf;
 #[cfg(feature = "pkcs12")]
 pub mod cert_loader;
@@ -127,6 +128,7 @@ pub mod types;
 mod xml_doc;
 
 pub use auth::{RespuestaSemilla, RespuestaToken, Semilla, SolicitudToken, Token, firmar_semilla};
+pub use boleta_api::{BoletaClient, BoletaObservada, EstadoEnvioBoleta, TokenBoleta};
 pub use caf::Caf;
 pub use client::{DetalleEnvio, EstadoEnvio, RechazoUpload, ResultadoUpload, SiiClient, TrackId};
 pub use codes::{Ambiente, TipoDte};
@@ -136,7 +138,9 @@ pub use dte::{
     GuiaDespachoBuilder, IdDoc, NotaCreditoBuilder, NotaDebitoBuilder, Porcentaje, Receptor,
     Referencia, TipoMovimiento, Totales, Transporte, ValorDescuentoRecargo,
 };
-pub use envio::{EnvioBoleta, EnvioDte, RUT_RECEPTOR_SII, codificar_iso_8859_1};
+pub use envio::{
+    EnvioBoleta, EnvioDte, MAX_BOLETAS_POR_ENVIO, RUT_RECEPTOR_SII, codificar_iso_8859_1,
+};
 pub use error::{Error, Result};
 pub use intercambio::{
     CaratulaRespuesta, CodigoRecepcionDte, CodigoRecepcionEnvio, CodigoResultadoDte, DocumentoRef,

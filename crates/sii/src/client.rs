@@ -125,7 +125,7 @@ pub struct DetalleEnvio {
     pub reparos: Option<u32>,
     /// Attention/reference identifier from the SII response header.
     pub num_atencion: Option<String>,
-    /// Raw unescaped XML response string for audit purposes.
+    /// Answer of the SII as it came, for audit purposes: unescaped XML, or JSON from the boleta service.
     pub raw_xml: Option<String>,
 }
 
@@ -343,9 +343,10 @@ impl<T: Transport> SiiClient<T> {
         self.enviar_raw(*envio.rut_envia(), *envio.rut_emisor(), xml, token)
     }
 
-    /// Submits a signed [`EnvioBoleta`] envelope to the SII.
+    /// Submits a signed [`EnvioBoleta`] envelope through `DTEUpload`.
     ///
-    /// Same contract as [`SiiClient::enviar`].
+    /// Only for certification: in production the SII receives boletas through their own service,
+    /// [`crate::BoletaClient`], with another token. Same contract as [`SiiClient::enviar`].
     ///
     /// # Errors
     ///
@@ -486,7 +487,7 @@ impl<T: Transport> SiiClient<T> {
 ///
 /// Inner DTE signatures do not count: in an unsigned envelope the root closes right
 /// after `</SetDTE>`.
-fn has_root_signature(xml: &[u8]) -> bool {
+pub(crate) fn has_root_signature(xml: &[u8]) -> bool {
     let Ok(text) = std::str::from_utf8(xml) else {
         return false;
     };
@@ -510,7 +511,7 @@ fn has_root_signature(xml: &[u8]) -> bool {
     local == "Signature"
 }
 
-fn build_multipart_upload_body(
+pub(crate) fn build_multipart_upload_body(
     boundary: &str,
     rut_sender: Rut,
     rut_company: Rut,
@@ -742,7 +743,7 @@ fn extract_inner_soap_return(raw: &str) -> Option<String> {
 /// Only `EPR` says how the documents ended. `SOK`, `CRT` and `FOK` are steps on the way: schema, cover and
 /// signature are fine, and the documents are still to be checked. A negative code is a failure of the
 /// query, not of the envelope.
-fn classify_estado(estado: &str, detalle: DetalleEnvio) -> EstadoEnvio {
+pub(crate) fn classify_estado(estado: &str, detalle: DetalleEnvio) -> EstadoEnvio {
     let upper = estado.to_ascii_uppercase();
     let num_rechazados = detalle.rechazados.unwrap_or(0);
     // Documents with repairs are valid, and the SII counts them apart from the accepted ones.

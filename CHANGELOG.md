@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `sii::BoletaClient`: seed, token, upload and status of boletas through the SII service of their own, with the type `TokenBoleta`
+  so that it is never mixed with the token of invoices, and the errors of each boleta. An `EnvioBoleta` holds 500 boletas at most.
+  `sii-sim` simulates the service. The JSON of the status query is still to be confirmed against the SII (TASK-BOLETA-01).
 - Purchase ledgers with paper documents, non-recoverable IVA, shared-use IVA with its proportionality factor, and withheld taxes
   (TASK-LIBRO-02).
 - Line discounts (`Detalle::descuento`) and global discounts and surcharges (`Dte::con_descuentos_globales`) (TASK-FIX-13).

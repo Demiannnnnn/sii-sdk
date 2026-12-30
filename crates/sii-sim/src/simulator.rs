@@ -2,7 +2,8 @@
 
 use crate::error::Result;
 use crate::scenario::{Scenario, ScenarioConfig, TrackStatusConfig};
-use sii::transport::{Request, Response, Transport};
+use serde_json::json;
+use sii::transport::{Method, Request, Response, Transport};
 use sii::types::Rut;
 use sii::{Error as SiiError, TrackId};
 use std::sync::RwLock;
@@ -153,6 +154,22 @@ impl SiiSimulator {
             return Ok(self.handle_status(req));
         }
 
+        // REST services for boletas: same seed and token envelopes, their own token, JSON answers.
+        if url.ends_with("/boleta.electronica.semilla") {
+            return Ok(self.handle_seed(req));
+        }
+
+        if url.ends_with("/boleta.electronica.token") {
+            return Ok(self.handle_boleta_token(req));
+        }
+
+        if let Some((_, rest)) = url.split_once("/boleta.electronica.envio") {
+            return Ok(match req.method {
+                Method::Post => self.handle_boleta_upload(req),
+                Method::Get => self.handle_boleta_status(req, rest),
+            });
+        }
+
         // Endpoint not recognized: 404
         Ok(Response::new(
             404,
@@ -198,6 +215,15 @@ impl SiiSimulator {
     }
 
     fn handle_token(&self, _req: &Request) -> Response {
+        self.token_response("SIM_TOKEN_79009845")
+    }
+
+    /// The boleta service has its own tokens, and refuses the ones of invoices.
+    fn handle_boleta_token(&self, _req: &Request) -> Response {
+        self.token_response("SIM_BOLETA_79009845")
+    }
+
+    fn token_response(&self, default_token: &str) -> Response {
         let (scenario, fixed_token) = if let Ok(lock) = self.config.read() {
             (lock.default_scenario, lock.fixed_token.clone())
         } else {
@@ -216,7 +242,7 @@ impl SiiSimulator {
                 .with_header("Content-Type", "text/xml; charset=UTF-8");
         }
 
-        let token = fixed_token.unwrap_or_else(|| "SIM_TOKEN_79009845".to_string());
+        let token = fixed_token.unwrap_or_else(|| default_token.to_string());
         let xml = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <SII:RESPUESTA xmlns:SII="http://www.sii.cl/XMLSchema">
@@ -260,22 +286,7 @@ impl SiiSimulator {
                 .with_header("Content-Type", "text/xml; charset=UTF-8");
         }
 
-        let next_id = self.track_counter.fetch_add(1, Ordering::SeqCst);
-        let track_id = TrackId::from_u64(next_id);
-
-        let parsed = parse_multipart_envelope(&req.body);
-
-        let upload = SimulatedUpload {
-            track_id: track_id.clone(),
-            rut_sender: parsed.rut_sender,
-            rut_company: parsed.rut_company,
-            token: token_cookie,
-            xml_payload: parsed.xml_payload,
-        };
-
-        if let Ok(mut lock) = self.uploads.write() {
-            lock.push(upload);
-        }
+        let track_id = self.record_upload(req, token_cookie).track_id;
 
         let xml = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -289,37 +300,102 @@ impl SiiSimulator {
         Response::new(200, xml.into_bytes()).with_header("Content-Type", "text/xml; charset=UTF-8")
     }
 
-    fn handle_status(&self, req: &Request) -> Response {
+    fn record_upload(&self, req: &Request, token: Option<String>) -> SimulatedUpload {
+        let next_id = self.track_counter.fetch_add(1, Ordering::SeqCst);
+        let parsed = parse_multipart_envelope(&req.body);
+        let upload = SimulatedUpload {
+            track_id: TrackId::from_u64(next_id),
+            rut_sender: parsed.rut_sender,
+            rut_company: parsed.rut_company,
+            token,
+            xml_payload: parsed.xml_payload,
+        };
+        if let Ok(mut lock) = self.uploads.write() {
+            lock.push(upload.clone());
+        }
+        upload
+    }
+
+    fn handle_boleta_upload(&self, req: &Request) -> Response {
+        let scenario = self.scenario();
+        let token = req.header("Cookie").and_then(extract_cookie_token);
+        if scenario == Scenario::TokenInvalido || !is_boleta_token(token.as_deref()) {
+            return unauthenticated();
+        }
+        if scenario == Scenario::UploadRechazado {
+            return json_response(
+                400,
+                &json!({ "estado": "RSC", "descripcion": "Envio rechazado por esquema" }),
+            );
+        }
+        let upload = self.record_upload(req, token);
+        json_response(
+            200,
+            &json!({
+                "rut_emisor": upload.rut_company.map(|rut| rut.to_string()),
+                "rut_envia": upload.rut_sender.map(|rut| rut.to_string()),
+                "trackid": upload.track_id.as_u64(),
+                "fecha_recepcion": "2026-01-15 12:00:00",
+                "estado": "REC",
+                "file": "envio.xml",
+            }),
+        )
+    }
+
+    /// `rest` is `/{rut}-{dv}-{track id}`.
+    fn handle_boleta_status(&self, req: &Request, rest: &str) -> Response {
+        let token = req.header("Cookie").and_then(extract_cookie_token);
+        if self.scenario() == Scenario::TokenInvalido || !is_boleta_token(token.as_deref()) {
+            return unauthenticated();
+        }
+        let track_id = rest.rsplit('-').next().unwrap_or_default();
+        let status = self.status_of(track_id);
+        let tipo = status.tipo_docto.filter(|t| *t == 41).unwrap_or(39);
+        let mut body = json!({
+            "trackid": track_id.parse::<u64>().ok(),
+            "estado": status.estado,
+            "descripcion": status.glosa,
+        });
+        if let (Some(aceptados), Some(rechazados), Some(fields)) =
+            (status.aceptados, status.rechazados, body.as_object_mut())
+        {
+            let reparos = status.reparos.unwrap_or(0);
+            let informados = aceptados.saturating_add(rechazados).saturating_add(reparos);
+            fields.insert(
+                "estadistica".to_string(),
+                json!([{
+                    "tipo": tipo,
+                    "informados": informados.max(1),
+                    "aceptados": aceptados,
+                    "rechazados": rechazados,
+                    "reparos": reparos,
+                }]),
+            );
+            if rechazados > 0 {
+                fields.insert(
+                    "detalle_rep_rech".to_string(),
+                    json!([{
+                        "tipo": tipo,
+                        "folio": 1,
+                        "estado": "RCH",
+                        "descripcion": "DTE Rechazado",
+                        "error": [{ "codigo": 1, "descripcion": "Folio no autorizado", "detalle": "CAF" }],
+                    }]),
+                );
+            }
+        }
+        json_response(200, &body)
+    }
+
+    /// Status configured for the Track ID, or the one of the scenario.
+    fn status_of(&self, track_id: &str) -> TrackStatusConfig {
         let (scenario, track_statuses) = if let Ok(lock) = self.config.read() {
             (lock.default_scenario, lock.track_statuses.clone())
         } else {
             (Scenario::Aceptado, std::collections::HashMap::new())
         };
 
-        let req_xml = std::str::from_utf8(&req.body).unwrap_or_default();
-        let query_track_id =
-            extract_tag_value(req_xml, "TrackId").unwrap_or_else(|| "100000001".to_string());
-        let query_token = extract_tag_value(req_xml, "Token");
-
-        if scenario == Scenario::TokenInvalido
-            || query_token
-                .as_deref()
-                .is_some_and(|t| t.to_ascii_uppercase().contains("INVALID"))
-        {
-            let xml = format!(
-                r#"<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">
-<soapenv:Body>
-<ns1:getEstUpResponse xmlns:ns1="https://maullin.sii.cl/DTEWS/QueryEstUp.jws">
-<getEstUpReturn xsi:type="xsd:string">&lt;?xml version="1.0"?&gt;&lt;SII:RESPUESTA xmlns:SII="http://www.sii.cl/XMLSchema"&gt;&lt;SII:RESP_HDR&gt;&lt;TRACKID&gt;{query_track_id}&lt;/TRACKID&gt;&lt;ESTADO&gt;-11&lt;/ESTADO&gt;&lt;GLOSA&gt;Token Invalido o Vencido&lt;/GLOSA&gt;&lt;/SII:RESP_HDR&gt;&lt;/SII:RESPUESTA&gt;</getEstUpReturn>
-</ns1:getEstUpResponse>
-</soapenv:Body>
-</soapenv:Envelope>"#
-            );
-            return Response::new(200, xml.into_bytes())
-                .with_header("Content-Type", "text/xml; charset=UTF-8");
-        }
-
-        let status_config = if let Some(custom) = track_statuses.get(&query_track_id) {
+        if let Some(custom) = track_statuses.get(track_id) {
             custom.clone()
         } else {
             match scenario {
@@ -347,7 +423,36 @@ impl SiiSimulator {
                     tipo_docto: None,
                 },
             }
-        };
+        }
+    }
+
+    fn handle_status(&self, req: &Request) -> Response {
+        let scenario = self.scenario();
+
+        let req_xml = std::str::from_utf8(&req.body).unwrap_or_default();
+        let query_track_id =
+            extract_tag_value(req_xml, "TrackId").unwrap_or_else(|| "100000001".to_string());
+        let query_token = extract_tag_value(req_xml, "Token");
+
+        if scenario == Scenario::TokenInvalido
+            || query_token
+                .as_deref()
+                .is_some_and(|t| t.to_ascii_uppercase().contains("INVALID"))
+        {
+            let xml = format!(
+                r#"<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">
+<soapenv:Body>
+<ns1:getEstUpResponse xmlns:ns1="https://maullin.sii.cl/DTEWS/QueryEstUp.jws">
+<getEstUpReturn xsi:type="xsd:string">&lt;?xml version="1.0"?&gt;&lt;SII:RESPUESTA xmlns:SII="http://www.sii.cl/XMLSchema"&gt;&lt;SII:RESP_HDR&gt;&lt;TRACKID&gt;{query_track_id}&lt;/TRACKID&gt;&lt;ESTADO&gt;-11&lt;/ESTADO&gt;&lt;GLOSA&gt;Token Invalido o Vencido&lt;/GLOSA&gt;&lt;/SII:RESP_HDR&gt;&lt;/SII:RESPUESTA&gt;</getEstUpReturn>
+</ns1:getEstUpResponse>
+</soapenv:Body>
+</soapenv:Envelope>"#
+            );
+            return Response::new(200, xml.into_bytes())
+                .with_header("Content-Type", "text/xml; charset=UTF-8");
+        }
+
+        let status_config = self.status_of(&query_track_id);
 
         let body_part = if let (Some(a), Some(r)) =
             (status_config.aceptados, status_config.rechazados)
@@ -383,6 +488,24 @@ impl Transport for SiiSimulator {
         self.handle_request(request)
             .map_err(|e| SiiError::Transport(e.to_string()))
     }
+}
+
+/// Tokens of invoices and the ones marked as invalid are refused by the boleta service.
+fn is_boleta_token(token: Option<&str>) -> bool {
+    token.is_some_and(|t| {
+        !t.is_empty()
+            && !t.starts_with("SIM_TOKEN")
+            && !t.to_ascii_uppercase().contains("INVALID")
+    })
+}
+
+fn unauthenticated() -> Response {
+    json_response(401, &json!({ "descripcion": "NO ESTA AUTENTICADO" }))
+}
+
+fn json_response(status: u16, body: &serde_json::Value) -> Response {
+    Response::new(status, body.to_string().into_bytes())
+        .with_header("Content-Type", "application/json")
 }
 
 fn extract_cookie_token(cookie: &str) -> Option<String> {

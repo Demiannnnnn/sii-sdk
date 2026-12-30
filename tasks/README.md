@@ -101,4 +101,4 @@ tasks/
 | [FIX-12](fix/task-12-firma-en-sobre-y-acentos.md) | Firma del sobre según C14N; documentos con acentos (bloqueaba CERT-99) | SIG-01, ENVIO-01, TED-01 | 🟡 sin probar |
 | [FIX-13](fix/task-13-campos-del-formato-oficial.md) | Campos que exige el formato oficial (`TmstFirma`, encabezado de boleta) y descuentos (bloqueaba CERT-99) | DTE-01, TED-01 | 🟡 sin probar |
 | [FIX-14](fix/task-14-estados-intermedios.md) | `SOK`, `CRT` y `FOK` no son aceptación; un error de consulta no es rechazo (bloqueaba CERT-99) | TRANSPORT-01 | 🟡 sin probar |
-| [BOLETA-01](boleta/task-01-envio-rest.md) | Envío de boletas en producción por su servicio REST | FIX-13 | ⬜ |
+| [BOLETA-01](boleta/task-01-envio-rest.md) | Envío de boletas en producción por su servicio REST | FIX-13 | 🟡 escrita, falta confirmar la consulta de estado con el SII |

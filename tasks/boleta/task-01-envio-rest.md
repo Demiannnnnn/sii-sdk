@@ -3,7 +3,7 @@
 | Atributo | Detalle |
 |:--|:--|
 | **ID** | `BOLETA-01` |
-| **Estado** | ⬜ pendiente |
+| **Estado** | 🟡 escrita sin compilar ni probar; falta confirmar la consulta de estado |
 | **Depende de** | FIX-13 |
 | **Rama** | `dev/boleta-01-rest` |
 | **Prioridad** | P1 (sin esto no se emiten boletas reales) |
@@ -34,4 +34,24 @@ Datos de fuentes no oficiales, **por confirmar con esa especificación**: el env
 Cada estado de la especificación, token vencido, respuesta que no es JSON, 501 boletas.
 
 ## Reporte
-_(lo completa el implementador)_
+### 2026-12-30 (rama `dev/nube-1230-sin-probar`)
+
+**Escrito, sin compilar ni probar.**
+
+- RF-01/02: `sii::BoletaClient` con el tipo `TokenBoleta` (no se puede pasar el de facturas). Reutiliza `ResultadoUpload` y la
+  clasificación de `EstadoEnvio`; además entrega las boletas con error o reparo (`BoletaObservada`), que el SII solo lista ahí.
+- RF-03: `EnvioBoleta::agregar` rechaza la 501.
+- RF-04: `sii-sim` responde las cuatro rutas y rechaza el token de facturas.
+- RF-05: **no se programa**. El resumen diario se eliminó desde el 1 de agosto de 2022
+  ([Res. Ex. SII N° 53 de 2022](https://www.sii.cl/normativa_legislacion/resoluciones/2022/reso53.pdf)); las boletas recibidas pasan
+  solas al Registro de Compras y Ventas.
+- Un error de red o una respuesta que no se entiende es `Error::Transport`, nunca un rechazo: el sobre pudo llegar.
+
+**Confirmado con fuente oficial:** servicios y token propios, 500 por envío, número de 15 dígitos, consulta por número de envío.
+**De ejemplos publicados, no oficiales:** servidores, rutas, campos del formulario y JSON de la carga.
+**Por confirmar en `https://www4c.sii.cl/bolcoreinternetui/api/` (abrir en un navegador):** ruta y JSON de la consulta de estado
+(`estadistica`, `detalle_rep_rech`), sus códigos, y si la certificación de boletas acepta este servicio o solo `DTEUpload`.
+
+**Falta:** el gateway de gestión debe elegir `BoletaClient` para 39/41 en producción; el CLI sigue en `DTEUpload`.
+
+Para probar: `cargo test -p sii --test boleta_api`, `cargo test -p sii-sim --test boleta_tests` y toda la batería.
