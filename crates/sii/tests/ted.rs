@@ -340,7 +340,17 @@ fn test_stamped_dte_xml_serialization() {
     assert!(xml_str.contains("<TED version=\"1.0\"><DD>"));
     assert!(xml_str.contains("<CAF version=\"1.0\">"));
     assert!(xml_str.contains("<FRMT algoritmo=\"SHA1withRSA\">"));
-    assert!(xml_str.ends_with("</Documento></DTE>"));
+    // The signature time is mandatory and goes right after the stamp, with its same moment.
+    let tsted = stamped.ted().raw_ted();
+    let tsted = String::from_utf8_lossy(tsted);
+    let moment = tsted
+        .split("<TSTED>")
+        .nth(1)
+        .and_then(|rest| rest.split("</TSTED>").next())
+        .expect("TSTED");
+    assert!(xml_str.ends_with(&format!(
+        "</TED><TmstFirma>{moment}</TmstFirma></Documento></DTE>"
+    )));
 }
 
 #[test]

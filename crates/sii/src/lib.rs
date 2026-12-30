@@ -131,9 +131,10 @@ pub use caf::Caf;
 pub use client::{DetalleEnvio, EstadoEnvio, RechazoUpload, ResultadoUpload, SiiClient, TrackId};
 pub use codes::{Ambiente, TipoDte};
 pub use dte::{
-    BoletaBuilder, BoletaExentaBuilder, CdgItem, Chofer, Detalle, Dte, DteTimbrado, Emisor,
-    Encabezado, FacturaAfectaBuilder, FacturaBuilder, FacturaExentaBuilder, GuiaDespachoBuilder,
-    IdDoc, NotaCreditoBuilder, NotaDebitoBuilder, Receptor, Referencia, Totales, Transporte,
+    BoletaBuilder, BoletaExentaBuilder, CdgItem, Chofer, DescuentoRecargoGlobal, Detalle, Dte,
+    DteTimbrado, Emisor, Encabezado, FacturaAfectaBuilder, FacturaBuilder, FacturaExentaBuilder,
+    GuiaDespachoBuilder, IdDoc, NotaCreditoBuilder, NotaDebitoBuilder, Porcentaje, Receptor,
+    Referencia, TipoMovimiento, Totales, Transporte, ValorDescuentoRecargo,
 };
 pub use envio::{EnvioBoleta, EnvioDte, RUT_RECEPTOR_SII, codificar_iso_8859_1};
 pub use error::{Error, Result};
