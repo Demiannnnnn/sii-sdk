@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An envelope is accepted only when the SII finishes with it (`EPR`): `SOK`, `CRT` and `FOK` are steps on the way, a negative code is
+  a failed query and not a rejection, and documents with repairs count as valid (TASK-FIX-14).
 - A stamped document carries `TmstFirma`, mandatory in every DTE; `FmaPago` goes before `FchVenc` (TASK-FIX-13).
 - A credit or debit note accepts complementary references without `CodRef`, such as `SET` (TASK-FIX-13).
 - Documents with accents can be stamped and signed: the stamp is inserted in the encoding of the document, and the final file

@@ -529,12 +529,12 @@ su \texttt{DetalleEnvio}.
         explícito. El sobre SOAP \texttt{getEstUp} lleva \texttt{Rut}, \texttt{Dv},
         \texttt{TrackId} y \texttt{Token}, como indica la nota.
   \item La clasificación (\texttt{client::classify\_estado}) coincide en \texttt{EPR}: con
-        rechazados $> 0$ es \texttt{Rechazado}, con aceptados $> 0$ es \texttt{Aceptado} y sin
-        contadores es \texttt{EnProceso}; \texttt{SOK} es \texttt{Aceptado} y \texttt{RFR} es
+        rechazados $> 0$ es \texttt{Rechazado}, con aceptados o reparos $> 0$ es \texttt{Aceptado} y sin
+        contadores es \texttt{EnProceso}; \texttt{SOK} es \texttt{EnProceso} (FIX-14) y \texttt{RFR} es
         \texttt{Rechazado}.
   \item Corregido en DOCS-02: el diagrama ubicaba \texttt{REC} entre los rechazos, pero el código lo
-        clasifica como \texttt{EnProceso} (junto con \texttt{PRD}, \texttt{PDR} y \texttt{-11}); ahora
-        coincide. Cualquier otro código que empiece por \texttt{R} o por \texttt{-} se clasifica como
+        clasifica como \texttt{EnProceso} (junto con \texttt{PRD}, \texttt{PDR} y los negativos); ahora
+        coincide. Cualquier otro código que empiece por \texttt{R} se clasifica como
         rechazo, y los reparos no son un estado aparte (quedan en \texttt{DetalleEnvio.reparos}).
 \end{itemize}
 

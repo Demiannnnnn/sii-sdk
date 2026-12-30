@@ -887,12 +887,12 @@ Una semilla vacía es \texttt{Error::Auth}.
 \bottomrule
 \endfoot
 \texttt{EPR} con \texttt{RECHAZADOS} $> 0$ & \texttt{Rechazado} & EPR, aceptados 2, rechazados 1. \\
-\texttt{EPR} con \texttt{ACEPTADOS} $> 0$ & \texttt{Aceptado} & EPR, aceptados 1, rechazados 0 (doc-test). \\
+\texttt{EPR} con \texttt{ACEPTADOS} o \texttt{REPAROS} $> 0$ & \texttt{Aceptado} & EPR, aceptados 1, rechazados 0 (doc-test). \\
 \texttt{EPR} sin contadores positivos & \texttt{EnProceso} & EPR, 0 y 0. \\
-\texttt{REC}, \texttt{PRD}, \texttt{PDR}, \texttt{-11} o texto con ``PROCESO'' & \texttt{EnProceso} & REC (recibido). \\
-\texttt{SOK}, \texttt{CRT}, \texttt{FOK}, \texttt{0}, \texttt{00} o texto con ``ACEPTAD'' & \texttt{Aceptado} & SOK. \\
-\texttt{RCT}, \texttt{RFR}, \texttt{RSC}, \texttt{RCH}, cualquier código que empiece por \texttt{R} o por \texttt{-}, texto con ``RECHAZ'' o rechazados $> 0$ & \texttt{Rechazado} & RFR, -3. \\
-Cualquier otro: aceptados $> 0$ & \texttt{Aceptado} & --- \\
+\texttt{REC}, \texttt{PRD}, \texttt{PDR}, \texttt{SOK}, \texttt{CRT}, \texttt{FOK}, un código negativo o texto con ``PROCESO'' & \texttt{EnProceso} & SOK (esquema validado), -3. \\
+Texto con ``ACEPTAD'' & \texttt{Aceptado} & --- \\
+\texttt{RCT}, \texttt{RFR}, \texttt{RSC}, \texttt{RCH}, cualquier código que empiece por \texttt{R}, texto con ``RECHAZ'' o rechazados $> 0$ & \texttt{Rechazado} & RFR. \\
+Cualquier otro: aceptados o reparos $> 0$ & \texttt{Aceptado} & --- \\
 Cualquier otro & \texttt{EnProceso} & --- \\
 \end{longtable}
 

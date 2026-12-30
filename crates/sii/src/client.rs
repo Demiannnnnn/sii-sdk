@@ -180,7 +180,7 @@ impl ResultadoUpload {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum EstadoEnvio {
-    /// Envelope was accepted by the SII (all documents valid, or schema/cover valid).
+    /// The SII finished and every document is valid, some perhaps with repairs.
     Aceptado(DetalleEnvio),
     /// Envelope or contained documents were rejected by the SII.
     Rechazado(DetalleEnvio),
@@ -737,16 +737,22 @@ fn extract_inner_soap_return(raw: &str) -> Option<String> {
     )
 }
 
+/// Reads the state of an envelope from the code and the counters (`estado_envio.pdf` §3.3 and §3.5, FIX-14).
+///
+/// Only `EPR` says how the documents ended. `SOK`, `CRT` and `FOK` are steps on the way: schema, cover and
+/// signature are fine, and the documents are still to be checked. A negative code is a failure of the
+/// query, not of the envelope.
 fn classify_estado(estado: &str, detalle: DetalleEnvio) -> EstadoEnvio {
     let upper = estado.to_ascii_uppercase();
     let num_rechazados = detalle.rechazados.unwrap_or(0);
-    let num_aceptados = detalle.aceptados.unwrap_or(0);
+    // Documents with repairs are valid, and the SII counts them apart from the accepted ones.
+    let has_valid = detalle.aceptados.unwrap_or(0) > 0 || detalle.reparos.unwrap_or(0) > 0;
 
     if upper == "EPR" {
         if num_rechazados > 0 {
             return EstadoEnvio::Rechazado(detalle);
         }
-        if num_aceptados > 0 {
+        if has_valid {
             return EstadoEnvio::Aceptado(detalle);
         }
         return EstadoEnvio::EnProceso(detalle);
@@ -755,19 +761,16 @@ fn classify_estado(estado: &str, detalle: DetalleEnvio) -> EstadoEnvio {
     if upper == "REC"
         || upper == "PRD"
         || upper == "PDR"
-        || upper == "-11"
+        || upper == "SOK"
+        || upper == "CRT"
+        || upper == "FOK"
+        || upper.starts_with('-')
         || upper.contains("PROCESO")
     {
         return EstadoEnvio::EnProceso(detalle);
     }
 
-    if upper == "SOK"
-        || upper == "CRT"
-        || upper == "FOK"
-        || upper == "0"
-        || upper == "00"
-        || upper.contains("ACEPTAD")
-    {
+    if upper.contains("ACEPTAD") {
         return EstadoEnvio::Aceptado(detalle);
     }
 
@@ -776,14 +779,13 @@ fn classify_estado(estado: &str, detalle: DetalleEnvio) -> EstadoEnvio {
         || upper == "RSC"
         || upper == "RCH"
         || upper.starts_with('R')
-        || upper.starts_with('-')
         || upper.contains("RECHAZ")
         || num_rechazados > 0
     {
         return EstadoEnvio::Rechazado(detalle);
     }
 
-    if num_aceptados > 0 {
+    if has_valid {
         EstadoEnvio::Aceptado(detalle)
     } else {
         EstadoEnvio::EnProceso(detalle)
@@ -956,7 +958,11 @@ mod tests {
 
     #[test]
     fn test_classify_en_proceso_codes_ignore_counters() {
-        for codigo in ["REC", "PRD", "PDR", "-11", "EN PROCESO", "rec"] {
+        // Passing the schema, the cover or the signature says nothing about the documents, and a negative
+        // code is an error of the query (FIX-14).
+        for codigo in [
+            "REC", "PRD", "PDR", "SOK", "CRT", "FOK", "-1", "-3", "-11", "-14", "EN PROCESO", "rec",
+        ] {
             assert_eq!(clase(codigo, None, None), Clase::EnProceso, "{codigo}");
             // Partial counters while the SII is still working never finish the envelope.
             assert_eq!(
@@ -974,10 +980,21 @@ mod tests {
 
     #[test]
     fn test_classify_aceptado_codes() {
-        for codigo in ["SOK", "CRT", "FOK", "0", "00", "ENVIO ACEPTADO", "sok"] {
+        for codigo in ["ENVIO ACEPTADO", "aceptado"] {
             assert_eq!(clase(codigo, None, None), Clase::Aceptado, "{codigo}");
             assert_eq!(clase(codigo, Some(0), Some(0)), Clase::Aceptado, "{codigo}");
         }
+    }
+
+    #[test]
+    fn test_classify_epr_with_only_repairs_is_accepted() {
+        let xml = estado_xml("EPR", Some(0), Some(0)).replace(
+            "</RECHAZADOS>",
+            "</RECHAZADOS><REPAROS>1</REPAROS>",
+        );
+        let estado = parse_estado_response(xml.as_bytes()).expect("valid");
+        assert!(estado.is_aceptado());
+        assert_eq!(estado.detalle().reparos, Some(1));
     }
 
     #[test]
@@ -988,7 +1005,6 @@ mod tests {
             "RSC",
             "RCH",
             "RXX",
-            "-3",
             "rct",
             "ENVIO RECHAZADO",
         ] {
