@@ -84,14 +84,14 @@ tasks/
 |:--|:--|:--|:--|
 | [FIX-10](fix/task-10-envio-sin-firma-y-rechazo-upload.md) | `SiiClient::enviar` no debe subir un sobre sin firmar; rechazo del upload como valor de dominio | — | ✅ |
 | [FIX-11](fix/task-11-windows-fixtures-crlf.md) | CI Windows: fixtures XML a CRLF rompen TED y firma | — | ✅ |
-| [DOCS-02](docs/task-02-diagramas-vs-api-real.md) | Alinear `.puml` y `public-api.md` con la API implementada | HDOC-02 | ⬜ |
+| [DOCS-02](docs/task-02-diagramas-vs-api-real.md) | Alinear `.puml` y `public-api.md` con la API implementada | HDOC-02 | 🟡 (dos comandos fallaban por causas ajenas) |
 
 ## QA y seguridad
 
 | ID | Tarea | Depende de | Estado |
 |:--|:--|:--|:--|
-| [QA-01](qa/task-01-cobertura-mutacion.md) | Cobertura de líneas y pruebas de mutación (`workflow_dispatch`) | — | ⬜ |
-| [SEC-01](sec/task-01-auditoria-dependencias.md) | `cargo audit`/`deny`, gitleaks, RUSTSEC-2023-0071 y `SECURITY.md` | — | ⬜ |
+| [QA-01](qa/task-01-cobertura-mutacion.md) | Cobertura de líneas y pruebas de mutación (`workflow_dispatch`) | — | ✅ |
+| [SEC-01](sec/task-01-auditoria-dependencias.md) | `cargo audit`/`deny`, gitleaks, RUSTSEC-2023-0071 y `SECURITY.md` | — | ✅ |
 
 ## Intercambio (para la certificación, 2026-12-26)
 
