@@ -113,6 +113,12 @@ de `[D, H]` es `Err` (CAF-01).
 `<LibroCompraVenta>` con `EnvioLibro`/`Caratula` (periodo, RUT, tipo de operación) y el detalle o resumen de
 documentos, firmado (§6). Alcance inicial: construcción y firma del libro; el envío usa el mismo transporte.
 
+**Libro de compras (LIBRO-02).** El IVA de una compra se separa: con crédito en `MntIVA`, sin crédito en `IVANoRec` (1 operaciones no
+gravadas o exentas · 2 fuera de plazo · 3 gasto rechazado · 4 entrega gratuita · 9 otro) y de uso común en `IVAUsoComun`, cuyo
+crédito es `FctProp` × total del período. El IVA que retiene el comprador va en `OtrosImp` con código 15 y resta del total. Los
+documentos en papel usan sus propios códigos (30 factura, 60 nota de crédito, 55 nota de débito). Un libro `ESPECIAL` exige
+`FolioNotificacion`.
+
 ## 9. Qué NO cubre esta spec
 
 - La impresión/representación gráfica del DTE (la hace el host con los datos del PDF417).

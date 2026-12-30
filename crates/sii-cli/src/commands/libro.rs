@@ -8,7 +8,8 @@ use crate::output::{print_human, print_json};
 use sii::codes::{Ambiente, TipoDte};
 use sii::dte::parse_date;
 use sii::libro::{
-    DetalleLibro, LibroCompraVenta, PeriodoTributario, TipoEnvio, TipoLibro, TipoOperacion,
+    DetalleLibro, FactorProporcionalidad, LibroCompraVenta, PeriodoTributario, TipoEnvio,
+    TipoLibro, TipoOperacion,
 };
 use sii::signature::SignatureOptions;
 use sii::types::{ManualClock, Monto, Rut};
@@ -24,6 +25,9 @@ struct LibroInput {
     operacion: Option<String>,
     tipo_libro: Option<String>,
     tipo_envio: Option<String>,
+    folio_notificacion: Option<u64>,
+    /// Factor del IVA de uso común del período (`"0.60"`).
+    factor_proporcionalidad: Option<FactorProporcionalidad>,
     detalles: Option<Vec<DetalleLibro>>,
 }
 
@@ -134,6 +138,12 @@ fn build_libro_from_json(path: &Path) -> Result<LibroCompraVenta, CliError> {
     )
     .tipo_libro(tipo_libro)
     .tipo_envio(tipo_envio);
+    if let Some(folio) = input.folio_notificacion {
+        libro = libro.folio_notificacion(folio);
+    }
+    if let Some(factor) = input.factor_proporcionalidad {
+        libro = libro.factor_proporcionalidad(factor);
+    }
 
     if let Some(detalles) = input.detalles {
         for d in detalles {
@@ -174,7 +184,7 @@ fn build_libro_from_args(args: &LibroBuildArgs) -> Result<LibroCompraVenta, CliE
     let tipo_libro = parse_tipo_libro(&args.tipo_libro)?;
     let tipo_envio = parse_tipo_envio(&args.tipo_envio)?;
 
-    Ok(LibroCompraVenta::nuevo(
+    let libro = LibroCompraVenta::nuevo(
         rut_emisor,
         rut_envia,
         periodo,
@@ -183,7 +193,11 @@ fn build_libro_from_args(args: &LibroBuildArgs) -> Result<LibroCompraVenta, CliE
         operacion,
     )
     .tipo_libro(tipo_libro)
-    .tipo_envio(tipo_envio))
+    .tipo_envio(tipo_envio);
+    Ok(match args.folio_notificacion {
+        Some(folio) => libro.folio_notificacion(folio),
+        None => libro,
+    })
 }
 
 fn parse_operacion(s: &str) -> Result<TipoOperacion, CliError> {
@@ -254,7 +268,8 @@ fn extract_detalle_from_dte_file(path: &Path) -> Result<DetalleLibro, CliError> 
     }
 
     if let Some(rs_str) = extract_tag_text(xml_str, "RznSocRecep") {
-        detalle.rzn_soc = Some(rs_str.to_string());
+        // El libro admite 50 caracteres; el DTE, 100.
+        detalle.rzn_soc = Some(rs_str.chars().take(50).collect());
     }
 
     if let Some(neto_str) = extract_tag_text(xml_str, "MntNeto") {

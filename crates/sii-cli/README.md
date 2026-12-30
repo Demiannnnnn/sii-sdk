@@ -39,7 +39,7 @@ The `sii` CLI provides subcommands for every stage of Chilean electronic invoici
 
 ### 3. Electronic Ledgers (`sii libro`)
 
-- `sii libro build`: Generate and sign monthly purchase and sales ledgers (IECV - *Información Electrónica de Libros de Compra y Venta*).
+- `sii libro build`: Generate and sign monthly purchase and sales ledgers (IECV - *Información Electrónica de Libros de Compra y Venta*). An `especial` ledger needs `--folio-notificacion`; purchases with shared-use IVA need `factor_proporcionalidad` in the JSON input.
 
 ---
 

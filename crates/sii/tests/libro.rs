@@ -12,7 +12,8 @@ use sha1::Sha1;
 use sii::codes::TipoDte;
 use sii::dte::{Detalle, Dte, Emisor, Receptor};
 use sii::libro::{
-    DetalleLibro, LibroCompraVenta, PeriodoTributario, TipoOperacion, TotalesPeriodo,
+    CodIvaNoRec, DetalleLibro, FactorProporcionalidad, LibroCompraVenta, OtroImpuesto,
+    PeriodoTributario, TipoDocLibro, TipoLibro, TipoOperacion, TotalesPeriodo,
 };
 use sii::signature::{SignatureOptions, Signer, X509Certificate, verify, verify_by_reference};
 use sii::types::{ManualClock, Monto, Rut};
@@ -460,4 +461,172 @@ fn test_periodo_tributario_validation() {
     assert!(PeriodoTributario::parse("2026/05").is_err());
     assert!(PeriodoTributario::parse("2026").is_err());
     assert!(PeriodoTributario::parse("invalid").is_err());
+}
+
+/// The seven purchases of the certification set, with invented amounts (LIBRO-02).
+fn libro_de_compras_del_set() -> Result<LibroCompraVenta, Box<dyn std::error::Error>> {
+    let papel = |code: u16, folio: u64| -> sii::Result<DetalleLibro> {
+        Ok(DetalleLibro::new(TipoDocLibro::new(code)?, folio))
+    };
+    let pesos = Monto::from_pesos;
+    let detalles = [
+        // Paper invoice with full credit.
+        papel(30, 234)?.mnt_neto(pesos(40_000)).mnt_iva(pesos(7_600)),
+        // Electronic invoice with an exempt part.
+        DetalleLibro::new(TipoDte::FacturaAfecta, 32)
+            .mnt_exe(pesos(10_000))
+            .mnt_neto(pesos(20_000))
+            .mnt_iva(pesos(3_800)),
+        // Shared-use IVA.
+        papel(30, 781)?
+            .mnt_neto(pesos(30_000))
+            .mnt_iva(Monto::ZERO)
+            .iva_uso_comun(pesos(5_700)),
+        // Paper credit note.
+        papel(60, 451)?.mnt_neto(pesos(2_000)).mnt_iva(pesos(380)),
+        // Free delivery.
+        DetalleLibro::new(TipoDte::FacturaAfecta, 67)
+            .mnt_neto(pesos(12_000))
+            .mnt_iva(Monto::ZERO)
+            .iva_no_recuperable(CodIvaNoRec::EntregaGratuita, pesos(2_280)),
+        // Purchase invoice with the IVA withheld in full.
+        papel(46, 9)?
+            .mnt_neto(pesos(10_000))
+            .mnt_iva(pesos(1_900))
+            .otro_impuesto(OtroImpuesto::iva_retenido_total(19, pesos(1_900))),
+        papel(60, 211)?.mnt_neto(pesos(9_000)).mnt_iva(pesos(1_710)),
+    ];
+    let mut libro = LibroCompraVenta::nuevo(
+        Rut::parse("76.086.428-5")?,
+        Rut::parse("11.111.111-1")?,
+        PeriodoTributario::new(2026, 10)?,
+        resol_date()?,
+        0,
+        TipoOperacion::Compra,
+    )
+    .tipo_libro(TipoLibro::Especial)
+    .folio_notificacion(2)
+    .factor_proporcionalidad(FactorProporcionalidad::parse("0.60")?);
+    for detalle in detalles {
+        libro.agregar_detalle(
+            detalle
+                .tasa_imp(19)
+                .fch_doc_str("2026-10-15")?
+                .rut_doc(Rut::parse("77.777.777-7")?)
+                .rzn_soc("PROVEEDOR DE PRUEBAS SA"),
+        );
+    }
+    Ok(libro)
+}
+
+#[test]
+fn a_purchase_ledger_separates_each_kind_of_iva() -> TestResult {
+    let xml = String::from_utf8(libro_de_compras_del_set()?.to_xml(&clock()?)?)?;
+
+    assert!(xml.contains(
+        "<TipoOperacion>COMPRA</TipoOperacion><TipoLibro>ESPECIAL</TipoLibro><TipoEnvio>TOTAL</TipoEnvio><FolioNotificacion>2</FolioNotificacion>"
+    ));
+    // Paper invoices: 7.600 with credit and 5.700 of shared use, of which 60 % gives credit.
+    assert!(xml.contains(
+        "<TotalesPeriodo><TpoDoc>30</TpoDoc><TotDoc>2</TotDoc><TotMntExe>0</TotMntExe><TotMntNeto>70000</TotMntNeto><TotMntIVA>7600</TotMntIVA><TotOpIVAUsoComun>1</TotOpIVAUsoComun><TotIVAUsoComun>5700</TotIVAUsoComun><FctProp>0.6</FctProp><TotCredIVAUsoComun>3420</TotCredIVAUsoComun><TotMntTotal>83300</TotMntTotal></TotalesPeriodo>"
+    ));
+    assert!(xml.contains(
+        "<TotMntIVA>3800</TotMntIVA><TotIVANoRec><CodIVANoRec>4</CodIVANoRec><TotOpIVANoRec>1</TotOpIVANoRec><TotMntIVANoRec>2280</TotMntIVANoRec></TotIVANoRec><TotMntTotal>48080</TotMntTotal>"
+    ));
+    assert!(xml.contains(
+        "<TpoDoc>46</TpoDoc><TotDoc>1</TotDoc><TotMntExe>0</TotMntExe><TotMntNeto>10000</TotMntNeto><TotMntIVA>1900</TotMntIVA><TotOtrosImp><CodImp>15</CodImp><TotMntImp>1900</TotMntImp></TotOtrosImp><TotMntTotal>10000</TotMntTotal>"
+    ));
+    assert!(xml.contains(
+        "<MntIVA>0</MntIVA><IVAUsoComun>5700</IVAUsoComun><MntTotal>35700</MntTotal>"
+    ));
+    assert!(xml.contains(
+        "<MntIVA>0</MntIVA><IVANoRec><CodIVANoRec>4</CodIVANoRec><MntIVANoRec>2280</MntIVANoRec></IVANoRec><MntTotal>14280</MntTotal>"
+    ));
+    assert!(xml.contains(
+        "<OtrosImp><CodImp>15</CodImp><TasaImp>19</TasaImp><MntImp>1900</MntImp></OtrosImp><MntTotal>10000</MntTotal>"
+    ));
+    Ok(())
+}
+
+#[test]
+fn a_purchase_ledger_verifies_after_signing() -> TestResult {
+    let (signer, cert) = test_signer_and_cert()?;
+    let libro = libro_de_compras_del_set()?;
+    let signed = libro.firmar(&clock()?, &signer, &cert, SignatureOptions::default())?;
+    assert!(verify(&signed)?);
+    Ok(())
+}
+
+#[test]
+fn a_ledger_that_breaks_the_format_is_not_written() -> TestResult {
+    let nuevo = || -> Result<LibroCompraVenta, Box<dyn std::error::Error>> {
+        Ok(LibroCompraVenta::nuevo(
+            Rut::parse("76.086.428-5")?,
+            Rut::parse("11.111.111-1")?,
+            PeriodoTributario::new(2026, 10)?,
+            resol_date()?,
+            0,
+            TipoOperacion::Compra,
+        ))
+    };
+    // ESPECIAL without notification folio.
+    assert!(nuevo()?.tipo_libro(TipoLibro::Especial).to_xml(&clock()?).is_err());
+
+    let factura = || DetalleLibro::new(TipoDte::FacturaAfecta, 1);
+    let tax = OtroImpuesto {
+        codigo: 28,
+        tasa: None,
+        monto: Monto::from_pesos(1),
+    };
+    for detalle in [
+        // Shared-use IVA without the factor of the period.
+        factura().iva_uso_comun(Monto::from_pesos(1_900)),
+        factura().rzn_soc("x".repeat(51)),
+        // A tax the SDK cannot add or subtract on its own.
+        factura().otro_impuesto(tax),
+        // Boletas only go in the summary, and dispatch guides have their own ledger.
+        DetalleLibro::new(TipoDte::Boleta, 1),
+        DetalleLibro::new(TipoDte::GuiaDespacho, 1),
+    ] {
+        let mut libro = nuevo()?;
+        libro.agregar_detalle(detalle);
+        assert!(libro.to_xml(&clock()?).is_err());
+    }
+    let mut libro = nuevo()?;
+    libro.agregar_detalle(factura().otro_impuesto(tax).mnt_total(Monto::from_pesos(1)));
+    assert!(libro.to_xml(&clock()?).is_ok());
+
+    assert!(TipoDocLibro::new(31).is_err());
+    assert!(CodIvaNoRec::try_from(5).is_err());
+    Ok(())
+}
+
+#[test]
+fn proportionality_factor_reads_writes_and_rounds() -> TestResult {
+    for (text, written) in [("0.60", "0.6"), ("0,6", "0.6"), ("1", "1"), ("1.0000", "1"), ("0", "0"), ("0.0125", "0.0125")] {
+        assert_eq!(FactorProporcionalidad::parse(text)?.to_string(), written);
+    }
+    for text in ["", "1.1", "2", "-0.5", "0.12345", ".5", "0.", "sesenta"] {
+        assert!(FactorProporcionalidad::parse(text).is_err(), "{text}");
+    }
+    let factor = FactorProporcionalidad::parse("0.60")?;
+    assert_eq!(factor.aplicar(Monto::from_pesos(22_876))?, Monto::from_pesos(13_726));
+    Ok(())
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn ledger_documents_survive_json() -> TestResult {
+    let libro = libro_de_compras_del_set()?;
+    for detalle in libro.detalles() {
+        let json = serde_json::to_string(detalle)?;
+        assert_eq!(&serde_json::from_str::<DetalleLibro>(&json)?, detalle);
+    }
+    // Files written before LIBRO-02 use the DTE name and lack the new fields.
+    let old: DetalleLibro =
+        serde_json::from_str(r#"{"tipo_doc":"FacturaAfecta","nro_doc":1,"anulado":false}"#)?;
+    assert_eq!(old.tipo_doc, TipoDte::FacturaAfecta);
+    assert!(old.iva_no_rec.is_empty());
+    assert!(serde_json::from_str::<TipoDocLibro>("31").is_err());
+    Ok(())
 }

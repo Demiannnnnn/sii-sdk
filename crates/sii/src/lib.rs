@@ -144,8 +144,9 @@ pub use intercambio::{
     ResultadoDte,
 };
 pub use libro::{
-    CaratulaLibro, DetalleLibro, LibroCompraVenta, PeriodoTributario, TipoEnvio, TipoLibro,
-    TipoOperacion, TotalesPeriodo,
+    CaratulaLibro, CodIvaNoRec, DetalleLibro, FactorProporcionalidad, IvaNoRecuperable,
+    LibroCompraVenta, OtroImpuesto, PeriodoTributario, TipoDocLibro, TipoEnvio, TipoLibro,
+    TipoOperacion, TotalIvaNoRec, TotalOtroImpuesto, TotalUsoComun, TotalesPeriodo,
 };
 pub use signature::{
     Certificate, DigestAlgorithm, SignatureAlgorithm, SignatureOptions, Signer, X509Certificate,
