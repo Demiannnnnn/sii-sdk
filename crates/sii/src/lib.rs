@@ -118,11 +118,13 @@ pub mod codes;
 pub mod dte;
 pub mod envio;
 pub mod error;
+pub mod intercambio;
 pub mod libro;
 pub mod signature;
 pub mod ted;
 pub mod transport;
 pub mod types;
+mod xml_doc;
 
 pub use auth::{RespuestaSemilla, RespuestaToken, Semilla, SolicitudToken, Token, firmar_semilla};
 pub use caf::Caf;
@@ -133,8 +135,13 @@ pub use dte::{
     Encabezado, FacturaAfectaBuilder, FacturaBuilder, FacturaExentaBuilder, GuiaDespachoBuilder,
     IdDoc, NotaCreditoBuilder, NotaDebitoBuilder, Receptor, Referencia, Totales, Transporte,
 };
-pub use envio::{EnvioBoleta, EnvioDte, RUT_RECEPTOR_SII};
+pub use envio::{EnvioBoleta, EnvioDte, RUT_RECEPTOR_SII, codificar_iso_8859_1};
 pub use error::{Error, Result};
+pub use intercambio::{
+    CaratulaRespuesta, CodigoRecepcionDte, CodigoRecepcionEnvio, CodigoResultadoDte, DocumentoRef,
+    DteRecibido, EnvioRecibido, EnvioRecibos, EstadoFirma, RecepcionEnvio, Recibo, RespuestaDte,
+    ResultadoDte,
+};
 pub use libro::{
     CaratulaLibro, DetalleLibro, LibroCompraVenta, PeriodoTributario, TipoEnvio, TipoLibro,
     TipoOperacion, TotalesPeriodo,

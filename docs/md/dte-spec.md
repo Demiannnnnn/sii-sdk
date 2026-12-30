@@ -113,3 +113,38 @@ documentos, firmado (§6). Alcance inicial: construcción y firma del libro; el 
 - La impresión/representación gráfica del DTE (la hace el host con los datos del PDF417).
 - La obtención del CAF desde el portal del SII (el host lo entrega).
 - Tipos de DTE fuera de §3 (se agregan como tareas nuevas, extendiendo `TipoDte`).
+
+## 10. Intercambio entre contribuyentes (INTER-01)
+
+El emisor manda cada DTE también a su cliente, en un `EnvioDTE` cuyo `RutReceptor` es el cliente y no el SII
+(`EnvioDte::con_receptor`). El cliente responde con XML firmado. Fuentes: `formato_ic.pdf` (respuestas) y `desc_19983.pdf`
+(recibos) del SII.
+
+| Documento | Raíz → parte firmada | Qué dice |
+|:--|:--|:--|
+| Recepción del envío | `RespuestaDTE` → `Resultado` con un `RecepcionEnvio` | si el archivo y cada DTE llegaron bien |
+| Resultado comercial | `RespuestaDTE` → `Resultado` con 1 a 1000 `ResultadoDTE` | si el cliente acepta o rechaza cada DTE, con motivo |
+| Recibo de mercaderías o servicios (Ley 19.983) | `EnvioRecibos` → `SetRecibos` con 1 a 1000 `Recibo`; cada `DocumentoRecibo` va además firmado | que lo comprado se recibió, dónde y quién lo declara |
+
+**Códigos del envío** (`EstadoRecepEnv`): 0 conforme · 1 error de schema · 2 error de firma · 3 RUT receptor no corresponde ·
+90 archivo repetido · 91 archivo ilegible · 99 otros.
+**Códigos de cada DTE** (`EstadoRecepDTE`): 0 recibido · 1 error de firma · 2 error en RUT emisor · 3 error en RUT receptor ·
+4 DTE repetido · 99 otros.
+**Resultado comercial** (`EstadoDTE`): 0 aceptado · 1 aceptado con discrepancia · 2 rechazado; 1 y 2 exigen motivo.
+
+- El recibo solo existe para los tipos 33, 34, 43, 46 y 52, y lleva un texto legal fijo. Firmarlo es un acto de la empresa: el
+  host lo arma solo cuando una persona con esa facultad confirma la entrega.
+- El SDK revisa firma y RUT. El host agrega lo que solo él sabe: si el archivo ya había llegado, y si el certificado del emisor
+  está vigente y autorizado.
+- Los nombres de etiquetas y el texto exacto de `Declaracion` salen de los esquemas `RespuestaEnvioDTE_v10.xsd`,
+  `EnvioRecibos_v10.xsd` y `Recibos_v10.xsd`, que **no se pudieron abrir al programar**: hay que validar los tres fixtures con
+  `xmllint` antes de usarlos en la certificación (ver el Reporte de INTER-01).
+
+## 11. Firma dentro de un sobre y codificación (FIX-12)
+
+- La firma se calcula sobre la forma canónica del elemento **en su lugar**: con los espacios de nombres que hereda de la raíz, sin
+  repetir los ya declarados, y con las firmas de los DTE interiores como parte del contenido (C14N 1.0 §2.2 y §2.3).
+- `<DTE>` y `<Recibo>` declaran los mismos espacios de nombres que la raíz del sobre, así su firma vale dentro y fuera de él.
+- El SDK arma y firma en UTF-8, y el archivo final va en ISO-8859-1, como dice su declaración: `SiiClient` lo convierte al subir y
+  `codificar_iso_8859_1` lo hace para guardarlo o mandarlo a un cliente. La firma no cambia con la conversión. El timbre se firma
+  en ISO-8859-1, así que solo queda válido en el archivo convertido.

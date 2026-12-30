@@ -12,6 +12,7 @@ use crate::codes::TipoDte;
 use crate::error::Error;
 use crate::ted::{Dd, Ted};
 use crate::types::{Clock, Monto, Rut};
+use crate::xml_doc::decode_iso_8859_1;
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::writer::Writer;
 use std::io::Cursor;
@@ -1217,8 +1218,10 @@ impl DteTimbrado {
             write_referencia(&mut writer, referencia)?;
         }
 
-        // Insert the raw TED XML into writer cursor
-        std::io::Write::write_all(writer.get_mut(), self.ted.raw_ted())
+        // The stamp is signed as ISO-8859-1 and the document is built in UTF-8. Uploading it converts
+        // the whole document back, which restores the exact bytes that were signed.
+        let ted = decode_iso_8859_1(self.ted.raw_ted());
+        std::io::Write::write_all(writer.get_mut(), ted.as_bytes())
             .map_err(|e| Error::Xml(e.to_string()))?;
 
         writer

@@ -19,8 +19,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Error::EnvioSinFirma` without sending any request.
 - `sii` CLI: `envio enviar` reports an SII upload rejection with its `STATUS` and glosa.
 
+### Fixed
+
+- Documents with accents can be stamped and signed: the stamp is inserted in the encoding of the document, and the final file
+  carries the exact bytes that were signed (TASK-FIX-12).
+- Envelope and ledger signatures follow inclusive Canonical XML 1.0 in place: they cover the inherited namespaces and the
+  signatures of the inner documents. `sign_dte` declares the namespaces of the envelope on `<DTE>` (TASK-FIX-12).
+- `SiiClient` uploads the XML in the encoding it declares (TASK-FIX-12).
+- `verify` and `verify_by_reference` read ISO-8859-1 documents and reject a repeated `ID`.
+
 ### Added
 
+- `sii::intercambio`: read an `EnvioDTE` from another issuer and answer with `RespuestaDTE` and `EnvioRecibos` (TASK-INTER-01).
+- `EnvioDte::con_receptor`, `EnvioBoleta::con_receptor`, and `codificar_iso_8859_1`.
+- `sii_sim::envio_de_otro_contribuyente`: test envelopes from another taxpayer.
 - `sii::client::{ResultadoUpload, RechazoUpload}` (re-exported at the crate root) and `Error::EnvioSinFirma`.
 
 ## [0.1.0] - 2026-11-22

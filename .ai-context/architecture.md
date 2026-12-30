@@ -64,6 +64,8 @@
 | `ted` | construir `DD`, firmar con llave del CAF (RSA-SHA1), datos PDF417 | render |
 | `signature` | trait `Signer`/`Certificate`, firmar/verificar XMLDSig, C14N | abrir archivos |
 | `envio` | `EnvioDTE`/`EnvioBOLETA`, carátula, resumen, firma del sobre | subir |
+| `intercambio` | leer un `EnvioDTE` ajeno; `RespuestaDTE` y `EnvioRecibos` | decidir la respuesta comercial, guardar lo ya recibido |
+| `xml_doc` (interno) | árbol XML de documentos ajenos, C14N 1.0 inclusivo, ISO-8859-1 | reglas del SII |
 | `libro` | libro de compra/venta (IECV) | subir |
 | `auth` | modelo semilla/token, firma de la semilla | HTTP |
 | `cert_loader` | `SiiIdentity` (`Signer` + `Certificate`) desde PEM/PKCS#12 (feature `pkcs12`) | lógica DTE |

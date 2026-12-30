@@ -53,9 +53,8 @@ fn push_escaped_xml(buf: &mut Vec<u8>, text: &str) {
             let b = u8::try_from(c as u32).unwrap_or(b'?');
             buf.push(b);
         } else {
-            let mut b = [0u8; 4];
-            let s = c.encode_utf8(&mut b);
-            buf.extend_from_slice(s.as_bytes());
+            // Outside ISO-8859-1: a numeric reference is the same character for any reader.
+            buf.extend_from_slice(format!("&#{};", c as u32).as_bytes());
         }
     }
 }

@@ -8,6 +8,7 @@
 
 use crate::codes::Ambiente;
 use crate::error::{Error, Result};
+use crate::xml_doc::{self, Document, Element, Located, Namespaces};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use der::Decode;
@@ -22,6 +23,13 @@ use sha1::Sha1;
 use sha2::Sha256;
 use std::fmt;
 use x509_cert::Certificate as X509Cert;
+
+/// Namespace of `XMLDSig` elements.
+const XMLDSIG_NAMESPACE: &str = "http://www.w3.org/2000/09/xmldsig#";
+
+/// Namespaces the root of an `EnvioDTE` declares, and that a `<DTE>` must declare too: its signature
+/// then stays valid both inside the envelope and once extracted from it.
+const DTE_NAMESPACES: &str = " xmlns=\"http://www.sii.cl/SiiDte\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"";
 
 /// Trait for signing data using a private key (ADR-02, SIG-01).
 ///
@@ -682,7 +690,9 @@ fn build_id_reference_signature(
     cert: &dyn Certificate,
     options: SignatureOptions,
 ) -> Result<String> {
-    let canonical_target = canonicalize_node(xml, Some(target_id), None)?;
+    let document = Document::parse(xml)?;
+    let target = find_unique_by_id(&document, target_id)?;
+    let canonical_target = xml_doc::canonicalize(target.element, &target.inherited, None);
     let digest = options.digest_algorithm.digest(&canonical_target);
     let digest_b64 = BASE64_STANDARD.encode(&digest);
 
@@ -692,11 +702,11 @@ fn build_id_reference_signature(
         options.digest_algorithm.uri()
     );
 
-    let canonical_signed_info = canonicalize_node(
-        signed_info_xml.as_bytes(),
-        None,
-        Some("http://www.w3.org/2000/09/xmldsig#"),
-    )?;
+    // `<Signature>` is a sibling of the target, so `<SignedInfo>` sees the same namespaces.
+    let mut in_scope = target.inherited.clone();
+    in_scope.insert(String::new(), XMLDSIG_NAMESPACE.to_string());
+    let signed_info = Document::parse(signed_info_xml.as_bytes())?;
+    let canonical_signed_info = xml_doc::canonicalize(signed_info.root(), &in_scope, None);
 
     let sig_bytes = signer.sign(&canonical_signed_info)?;
     let sig_b64 = BASE64_STANDARD.encode(&sig_bytes);
@@ -745,7 +755,23 @@ pub fn sign_dte_with_options(
     options: SignatureOptions,
 ) -> Result<Vec<u8>> {
     let doc_id = extract_documento_id(xml)?;
-    sign(xml, &doc_id, signer, cert, options)
+    let xml = with_dte_namespaces(xml)?;
+    sign(&xml, &doc_id, signer, cert, options)
+}
+
+/// Declares [`DTE_NAMESPACES`] on the `<DTE>` tag, unless it already declares a default namespace.
+fn with_dte_namespaces(xml: &[u8]) -> Result<Vec<u8>> {
+    const TAG: &str = "<DTE";
+    let text = std::str::from_utf8(xml).map_err(|e| Error::Xml(e.to_string()))?;
+    let document = Document::parse(xml)?;
+    let root = document.root();
+    if root.local_name() != "DTE" || root.namespaces().contains_key("") {
+        return Ok(xml.to_vec());
+    }
+    let (before, after) = text
+        .split_once(TAG)
+        .ok_or_else(|| Error::Xml("opening tag <DTE> not found".into()))?;
+    Ok(format!("{before}{TAG}{DTE_NAMESPACES}{after}").into_bytes())
 }
 
 /// Signs an entire XML document using an enveloped `XMLDSig` signature with `URI=""`.
@@ -774,7 +800,7 @@ pub fn sign_enveloped(
     let canonical_signed_info = canonicalize_node(
         signed_info_xml.as_bytes(),
         None,
-        Some("http://www.w3.org/2000/09/xmldsig#"),
+        Some(XMLDSIG_NAMESPACE),
     )?;
 
     let sig_bytes = signer.sign(&canonical_signed_info)?;
@@ -902,14 +928,20 @@ fn insert_signature_into_xml(xml: &[u8], signature_xml: &str) -> Result<Vec<u8>>
 /// assert!(verify(unsigned).is_err());
 /// ```
 pub fn verify(xml: &[u8]) -> Result<bool> {
-    let Ok(xml_str) = std::str::from_utf8(xml) else {
+    let Ok(text) = xml_doc::decode(xml) else {
         return Ok(false);
     };
+    let (xml, xml_str) = (text.as_bytes(), text.as_str());
 
     let sig_info = parse_signature_components(xml_str)?;
 
-    let target_id = sig_info.reference_uri.strip_prefix('#');
-    let Ok(canonical_target) = canonicalize_node(xml, target_id, None) else {
+    if let Some(target_id) = sig_info.reference_uri.strip_prefix('#') {
+        let valid = verify_in_place(xml, target_id, &sig_info);
+        #[cfg(feature = "tracing")]
+        tracing::debug!(valid, "verified XMLDSig signature");
+        return Ok(valid);
+    }
+    let Ok(canonical_target) = canonicalize_node(xml, None, None) else {
         return Ok(false);
     };
 
@@ -921,7 +953,7 @@ pub fn verify(xml: &[u8]) -> Result<bool> {
     let canonical_signed_info = canonicalize_node(
         sig_info.signed_info_raw.as_bytes(),
         None,
-        Some("http://www.w3.org/2000/09/xmldsig#"),
+        Some(XMLDSIG_NAMESPACE),
     )?;
 
     let valid = verify_signed_info_crypto(
@@ -948,38 +980,17 @@ pub fn verify(xml: &[u8]) -> Result<bool> {
 ///
 /// Returns [`Error`] if the XML is malformed or the signature block cannot be parsed.
 pub fn verify_by_reference(xml: &[u8], reference_id: &str) -> Result<bool> {
-    let Ok(xml_str) = std::str::from_utf8(xml) else {
+    let Ok(text) = xml_doc::decode(xml) else {
         return Ok(false);
     };
+    let (xml, xml_str) = (text.as_bytes(), text.as_str());
 
     let Some(block) = find_signature_block_for_reference(xml_str, reference_id) else {
         return Ok(false);
     };
 
     let sig_info = parse_signature_components(&block)?;
-
-    let target_id = sig_info.reference_uri.strip_prefix('#');
-    let Ok(canonical_target) = canonicalize_node(xml, target_id, None) else {
-        return Ok(false);
-    };
-
-    let computed_digest = sig_info.digest_algorithm.digest(&canonical_target);
-    if computed_digest != sig_info.expected_digest {
-        return Ok(false);
-    }
-
-    let canonical_signed_info = canonicalize_node(
-        sig_info.signed_info_raw.as_bytes(),
-        None,
-        Some("http://www.w3.org/2000/09/xmldsig#"),
-    )?;
-
-    let valid = verify_signed_info_crypto(
-        &canonical_signed_info,
-        &sig_info.signature_bytes,
-        &sig_info.public_key,
-        sig_info.signature_algorithm,
-    );
+    let valid = verify_in_place(xml, reference_id, &sig_info);
     #[cfg(feature = "tracing")]
     tracing::debug!(
         reference_id,
@@ -987,6 +998,97 @@ pub fn verify_by_reference(xml: &[u8], reference_id: &str) -> Result<bool> {
         "verified XMLDSig signature by reference"
     );
     Ok(valid)
+}
+
+/// Returns the only element with this ID. A repeated ID could make a reader use one element and the
+/// signature cover another.
+fn find_unique_by_id<'a>(document: &'a Document, id: &str) -> Result<Located<'a>> {
+    let mut found = document.find_all(&|element| element.id() == Some(id));
+    match (found.pop(), found.is_empty()) {
+        (Some(target), true) => Ok(target),
+        (None, _) => Err(Error::Signature(format!(
+            "target element with ID '{id}' not found"
+        ))),
+        (Some(_), false) => Err(Error::Signature(format!("ID '{id}' is repeated"))),
+    }
+}
+
+/// Verifies a signature against the element with `target_id`, where both are in the document.
+fn verify_in_place(xml: &[u8], target_id: &str, sig_info: &ParsedSignature) -> bool {
+    let Ok(document) = Document::parse(xml) else {
+        return false;
+    };
+    let Ok(target) = find_unique_by_id(&document, target_id) else {
+        return false;
+    };
+    let uri = format!("#{target_id}");
+    let signatures = document.find_all(&|element| reference_uri(element) == Some(uri.as_str()));
+    signatures
+        .iter()
+        .any(|signature| verify_element(&target, signature, sig_info))
+}
+
+/// Returns the `URI` a `<Signature>` element refers to.
+pub(crate) fn reference_uri(signature: &Element) -> Option<&str> {
+    if signature.local_name() != "Signature" {
+        return None;
+    }
+    signature
+        .child("SignedInfo")?
+        .child("Reference")?
+        .attribute("URI")
+}
+
+/// Verifies the digest of `target` and the signature value of `signature`.
+///
+/// Both are tried with the namespaces of the whole document, as the standard says, and with only
+/// those of their parent, because many issuers sign each `<DTE>` before putting it in the envelope.
+/// The two readings differ in namespace declarations and never in content.
+fn verify_element(
+    target: &Located<'_>,
+    signature: &Located<'_>,
+    sig_info: &ParsedSignature,
+) -> bool {
+    let digest_matches = [&target.inherited, &target.from_parent]
+        .into_iter()
+        .any(|scope| {
+            let canonical =
+                xml_doc::canonicalize(target.element, scope, Some(signature.element));
+            sig_info.digest_algorithm.digest(&canonical) == sig_info.expected_digest
+        });
+    let Some(signed_info) = signature.element.child("SignedInfo") else {
+        return false;
+    };
+    digest_matches
+        && [&signature.inherited, &signature.from_parent]
+            .into_iter()
+            .any(|scope| {
+                let mut in_scope: Namespaces = scope.clone();
+                in_scope.extend(signature.element.namespaces().clone());
+                verify_signed_info_crypto(
+                    &xml_doc::canonicalize(signed_info, &in_scope, None),
+                    &sig_info.signature_bytes,
+                    &sig_info.public_key,
+                    sig_info.signature_algorithm,
+                )
+            })
+}
+
+/// Verifies that `signature` signs exactly `target`, both already located by their position.
+///
+/// Returns `false` when it signs something else, is malformed, or does not match.
+pub(crate) fn verify_pair(
+    document: &Document,
+    target: &Located<'_>,
+    signature: &Located<'_>,
+) -> bool {
+    let refers_to_target = target
+        .element
+        .id()
+        .is_some_and(|id| reference_uri(signature.element) == Some(format!("#{id}").as_str()));
+    refers_to_target
+        && parse_signature_components(document.source(signature.element))
+            .is_ok_and(|sig_info| verify_element(target, signature, &sig_info))
 }
 
 /// Returns the `<Signature>...</Signature>` block whose `SignedInfo` references `#reference_id`.

@@ -46,6 +46,17 @@ implementada** (verificada contra `crates/sii/src/lib.rs`); la fuente definitiva
 - `EnvioBoleta` análogo para boletas (39/41); `EnvioDte` rechaza boletas y viceversa (`Error::DteValidation`).
 - `LibroCompraVenta::nuevo(rut_emisor, rut_envia, PeriodoTributario, fch_resol, nro_resol, TipoOperacion)` → `agregar_dte`/`agregar_detalle`/`agregar_totales` → `firmar(clock, signer, cert, options)` — resumen mensual IECV.
 
+## Intercambio (`sii::intercambio`)
+
+- `EnvioRecibido::parse(xml) -> Result<EnvioRecibido, Error>` — sobre de otro emisor, en ISO-8859-1 o UTF-8. `firma()` y
+  `DteRecibido::firma()` devuelven `EstadoFirma::{Valida, Invalida, Ausente}`; una firma mala no es `Err`. `documentos()`, `digest()`,
+  `evaluar(receptor)` y `recepcion(receptor, archivo, cod_envio, clock) -> RecepcionEnvio`.
+- `RespuestaDte::recepcion_envio(CaratulaRespuesta, RecepcionEnvio)` y `RespuestaDte::resultados(CaratulaRespuesta, Vec<ResultadoDte>)` →
+  `firmar(clock, signer, cert, options) -> Result<Vec<u8>, Error>` (ISO-8859-1). `RecepcionEnvio::ilegible` para lo que no se pudo leer;
+  `con_estado`, `con_estado_dte` y `con_glosa` para lo que solo sabe el host.
+- `EnvioRecibos::nuevo(CaratulaRespuesta, Vec<Recibo>)` → `firmar(…)`: firma cada recibo y el conjunto (Ley 19.983).
+- `EnvioDte::con_receptor(Rut)` dirige un sobre a un cliente. `codificar_iso_8859_1(xml)` deja el archivo en la codificación que declara.
+
 ## Auth y cliente (`sii::auth`, `sii::client`, `sii::transport`; red tras feature `http`)
 
 - `Semilla::parse_xml(xml)`, `semilla.firmar(&dyn Signer, &dyn Certificate) -> Result<SolicitudToken, Error>` (o `auth::firmar_semilla`); `Token::parse_xml(xml)`.

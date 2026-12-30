@@ -19,6 +19,7 @@ use crate::error::{Error, Result};
 use crate::signature::{Certificate, Signer};
 use crate::transport::{Request, Transport};
 use crate::types::Rut;
+use crate::xml_doc::{decode, to_declared_encoding};
 use quick_xml::events::Event;
 use quick_xml::reader::Reader;
 use std::fmt;
@@ -374,14 +375,20 @@ impl<T: Transport> SiiClient<T> {
         xml: &[u8],
         token: &Token,
     ) -> Result<ResultadoUpload> {
-        if !has_root_signature(xml) {
+        let text = decode(xml)?;
+        if !has_root_signature(text.as_bytes()) {
             #[cfg(feature = "tracing")]
             tracing::warn!(ambiente = ?self.ambiente, "refused to upload unsigned envelope");
             return Err(Error::EnvioSinFirma);
         }
         self.set_rut_emisor(rut_company);
         let boundary = "---------------------------sii_sdk_boundary_2026";
-        let body = build_multipart_upload_body(boundary, rut_sender, rut_company, xml);
+        let body = build_multipart_upload_body(
+            boundary,
+            rut_sender,
+            rut_company,
+            &to_declared_encoding(xml),
+        );
 
         let content_type = format!("multipart/form-data; boundary={boundary}");
         let cookie = format!("TOKEN={}", token.as_str());
