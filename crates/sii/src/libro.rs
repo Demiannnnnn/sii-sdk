@@ -8,7 +8,9 @@
 //! A [`LibroCompraVenta`] encapsulates an `<EnvioLibro>` containing:
 //! - [`CaratulaLibro`]: Header metadata (tax period, issuer RUT, sender RUT, operation kind).
 //! - [`TotalesPeriodo`]: Optional summary totals per document type (`ResumenPeriodo`).
-//! - [`DetalleLibro`]: Detailed per-document lines (`Detalle`).
+//! - [`DetalleLibro`]: Detailed per-document lines (`Detalle`), of electronic or paper documents ([`TipoDocLibro`]).
+//! - Purchase ledgers also carry non-recoverable IVA ([`IvaNoRecuperable`]), shared-use IVA with its
+//!   [`FactorProporcionalidad`] and withheld or additional taxes ([`OtroImpuesto`]) (LIBRO-02).
 //! - `TmstFirma`: Timestamp from the injected [`Clock`].
 //!
 //! The document is signed using enveloped `XMLDSig` over the `<EnvioLibro ID="...">`
@@ -112,6 +114,257 @@ impl TipoEnvio {
 impl fmt::Display for TipoEnvio {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
+    }
+}
+
+/// Document types the ledger format accepts in a detail row (`formato_iecv.pdf` §4.1 and §4.2).
+const CODIGOS_LIBRO: [u16; 28] = [
+    29, 30, 32, 33, 34, 40, 43, 45, 46, 55, 56, 60, 61, 101, 102, 103, 104, 106, 108, 109, 110,
+    111, 112, 901, 902, 903, 911, 914,
+];
+
+/// Document types that only exist in the summary: the month's boletas and tickets.
+const CODIGOS_SOLO_RESUMEN: [u16; 9] = [35, 38, 39, 41, 105, 919, 920, 922, 924];
+
+/// Document type in a ledger (`TpoDoc`). Unlike [`TipoDte`], it includes paper documents, such as a
+/// paper invoice (30) or credit note (60).
+///
+/// With `serde` it reads and writes the [`TipoDte`] name when there is one, and the SII code otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(try_from = "TipoDocLibroHelper", into = "TipoDocLibroHelper")
+)]
+pub struct TipoDocLibro(u16);
+
+impl TipoDocLibro {
+    /// Creates a document type from its SII code.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::DteValidation`] if the ledger format has no such code.
+    pub fn new(code: u16) -> Result<Self, Error> {
+        if CODIGOS_LIBRO.contains(&code) || CODIGOS_SOLO_RESUMEN.contains(&code) {
+            Ok(Self(code))
+        } else {
+            Err(Error::DteValidation(format!(
+                "document type {code} does not exist in purchase and sales ledgers"
+            )))
+        }
+    }
+
+    /// Returns the SII code.
+    #[must_use]
+    pub const fn code(&self) -> u16 {
+        self.0
+    }
+}
+
+impl From<TipoDte> for TipoDocLibro {
+    fn from(tipo: TipoDte) -> Self {
+        Self(tipo.code())
+    }
+}
+
+impl PartialEq<TipoDte> for TipoDocLibro {
+    fn eq(&self, other: &TipoDte) -> bool {
+        self.0 == other.code()
+    }
+}
+
+impl fmt::Display for TipoDocLibro {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+#[cfg(feature = "serde")]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+enum TipoDocLibroHelper {
+    Dte(TipoDte),
+    Codigo(u16),
+}
+
+#[cfg(feature = "serde")]
+impl TryFrom<TipoDocLibroHelper> for TipoDocLibro {
+    type Error = Error;
+
+    fn try_from(helper: TipoDocLibroHelper) -> Result<Self, Error> {
+        match helper {
+            TipoDocLibroHelper::Dte(tipo) => Ok(tipo.into()),
+            TipoDocLibroHelper::Codigo(code) => Self::new(code),
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl From<TipoDocLibro> for TipoDocLibroHelper {
+    fn from(tipo: TipoDocLibro) -> Self {
+        TipoDte::try_from(tipo.0).map_or(Self::Codigo(tipo.0), Self::Dte)
+    }
+}
+
+/// Why the IVA of a purchase gives no credit (`CodIVANoRec`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[repr(u8)]
+pub enum CodIvaNoRec {
+    /// Bought to generate untaxed or exempt operations.
+    OperacionesNoGravadas = 1,
+    /// Supplier invoice registered out of time.
+    FueraDePlazo = 2,
+    /// Rejected expense.
+    GastoRechazado = 3,
+    /// Free delivery received (prize, bonus).
+    EntregaGratuita = 4,
+    /// Any other reason.
+    Otro = 9,
+}
+
+impl CodIvaNoRec {
+    /// Returns the SII code.
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+}
+
+impl TryFrom<u8> for CodIvaNoRec {
+    type Error = Error;
+
+    fn try_from(code: u8) -> Result<Self, Error> {
+        match code {
+            1 => Ok(Self::OperacionesNoGravadas),
+            2 => Ok(Self::FueraDePlazo),
+            3 => Ok(Self::GastoRechazado),
+            4 => Ok(Self::EntregaGratuita),
+            9 => Ok(Self::Otro),
+            other => Err(Error::DteValidation(format!(
+                "invalid non-recoverable IVA code: {other} (expected 1, 2, 3, 4 or 9)"
+            ))),
+        }
+    }
+}
+
+/// Non-recoverable IVA of a purchase (`IVANoRec`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct IvaNoRecuperable {
+    /// Reason (`CodIVANoRec`).
+    pub codigo: CodIvaNoRec,
+    /// Amount (`MntIVANoRec`).
+    pub monto: Monto,
+}
+
+/// Withheld or additional tax of a document (`OtrosImp`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct OtroImpuesto {
+    /// Tax code (`CodImp`), such as [`OtroImpuesto::IVA_RETENIDO_TOTAL`].
+    pub codigo: u16,
+    /// Rate as a whole percentage (`TasaImp`).
+    pub tasa: Option<u32>,
+    /// Amount (`MntImp`).
+    pub monto: Monto,
+}
+
+impl OtroImpuesto {
+    /// Code of the IVA the buyer withholds in full in a purchase invoice.
+    pub const IVA_RETENIDO_TOTAL: u16 = 15;
+
+    /// IVA withheld in full: the buyer pays it to the SII, and it is not part of the total.
+    #[must_use]
+    pub const fn iva_retenido_total(tasa: u32, monto: Monto) -> Self {
+        Self {
+            codigo: Self::IVA_RETENIDO_TOTAL,
+            tasa: Some(tasa),
+            monto,
+        }
+    }
+}
+
+/// Share of the shared-use IVA that gives credit in a period (`FctProp`), between 0 and 1 with up to
+/// four decimals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(try_from = "String", into = "String"))]
+pub struct FactorProporcionalidad(u16);
+
+impl FactorProporcionalidad {
+    const UNIDAD: u16 = 10_000;
+
+    /// Parses `0.60`, `0`, `1` or `0,6`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::DteValidation`] if it is not a number between 0 and 1 with up to four decimals.
+    pub fn parse(s: &str) -> Result<Self, Error> {
+        let invalid = || {
+            Error::DteValidation(format!(
+                "invalid proportionality factor: {s} (expected 0 to 1, up to 4 decimals)"
+            ))
+        };
+        let text = s.trim().replace(',', ".");
+        let (whole, decimals) = text.split_once('.').unwrap_or((text.as_str(), "0"));
+        let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+        if !digits(whole) || !digits(decimals) || decimals.len() > 4 {
+            return Err(invalid());
+        }
+        let units: u16 = match whole.trim_start_matches('0') {
+            "" => 0,
+            "1" => Self::UNIDAD,
+            _ => return Err(invalid()),
+        };
+        let fraction: u16 = format!("{decimals:0<4}").parse().map_err(|_| invalid())?;
+        match units.checked_add(fraction) {
+            Some(value) if value <= Self::UNIDAD => Ok(Self(value)),
+            _ => Err(invalid()),
+        }
+    }
+
+    /// Credit of a shared-use IVA amount, rounded to the nearest peso (half up).
+    ///
+    /// The SII does not say how to round; its own guide shows figures that fit both rounding and
+    /// truncating.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidMonto`] if the product overflows.
+    pub fn aplicar(self, iva: Monto) -> Result<Monto, Error> {
+        let half = Monto::from_pesos(i64::from(Self::UNIDAD / 2));
+        let scaled = iva.mul_scalar(i64::from(self.0))?.add_monto(half)?;
+        scaled
+            .checked_div(i64::from(Self::UNIDAD))
+            .ok_or_else(|| Error::DteValidation("shared-use IVA credit overflow".into()))
+    }
+}
+
+impl fmt::Display for FactorProporcionalidad {
+    /// Only the significant decimals, as the format asks: `0.6`, `1`, `0`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let whole = self.0 / Self::UNIDAD;
+        let fraction = self.0 % Self::UNIDAD;
+        if fraction == 0 {
+            return write!(f, "{whole}");
+        }
+        let decimals = format!("{fraction:04}");
+        write!(f, "{whole}.{}", decimals.trim_end_matches('0'))
+    }
+}
+
+impl TryFrom<String> for FactorProporcionalidad {
+    type Error = Error;
+
+    fn try_from(s: String) -> Result<Self, Error> {
+        Self::parse(&s)
+    }
+}
+
+impl From<FactorProporcionalidad> for String {
+    fn from(factor: FactorProporcionalidad) -> Self {
+        factor.to_string()
     }
 }
 
@@ -306,7 +559,7 @@ impl<'de> serde::Deserialize<'de> for CaratulaLibro {
 #[cfg(feature = "serde")]
 #[derive(serde::Serialize, serde::Deserialize)]
 struct DetalleLibroHelper {
-    tipo_doc: TipoDte,
+    tipo_doc: TipoDocLibro,
     nro_doc: u64,
     anulado: bool,
     tasa_imp: Option<u32>,
@@ -316,6 +569,11 @@ struct DetalleLibroHelper {
     mnt_exe: Option<Monto>,
     mnt_neto: Option<Monto>,
     mnt_iva: Option<Monto>,
+    #[serde(default)]
+    iva_no_rec: Vec<IvaNoRecuperable>,
+    iva_uso_comun: Option<Monto>,
+    #[serde(default)]
+    otros_imp: Vec<OtroImpuesto>,
     mnt_total: Option<Monto>,
 }
 
@@ -323,7 +581,7 @@ struct DetalleLibroHelper {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DetalleLibro {
     /// Document type code (`TpoDoc`).
-    pub tipo_doc: TipoDte,
+    pub tipo_doc: TipoDocLibro,
     /// Document folio / identifier (`NroDoc`).
     pub nro_doc: u64,
     /// Whether the document is annulled (`Anulado = A`).
@@ -340,8 +598,15 @@ pub struct DetalleLibro {
     pub mnt_exe: Option<Monto>,
     /// Net amount subject to IVA (`MntNeto`).
     pub mnt_neto: Option<Monto>,
-    /// Value-added tax amount (`MntIVA`).
+    /// Value-added tax amount (`MntIVA`). In a purchase, only the IVA that gives credit: the rest goes
+    /// in `iva_no_rec` or `iva_uso_comun`.
     pub mnt_iva: Option<Monto>,
+    /// IVA of a purchase that gives no credit, by reason (`IVANoRec`, up to 5).
+    pub iva_no_rec: Vec<IvaNoRecuperable>,
+    /// IVA of a purchase used for both taxed and exempt sales (`IVAUsoComun`).
+    pub iva_uso_comun: Option<Monto>,
+    /// Withheld or additional taxes (`OtrosImp`, up to 20).
+    pub otros_imp: Vec<OtroImpuesto>,
     /// Total document amount (`MntTotal`).
     pub mnt_total: Option<Monto>,
 }
@@ -349,9 +614,9 @@ pub struct DetalleLibro {
 impl DetalleLibro {
     /// Creates a new document detail with required fields.
     #[must_use]
-    pub fn new(tipo_doc: TipoDte, nro_doc: u64) -> Self {
+    pub fn new(tipo_doc: impl Into<TipoDocLibro>, nro_doc: u64) -> Self {
         Self {
-            tipo_doc,
+            tipo_doc: tipo_doc.into(),
             nro_doc,
             anulado: false,
             tasa_imp: None,
@@ -361,6 +626,9 @@ impl DetalleLibro {
             mnt_exe: None,
             mnt_neto: None,
             mnt_iva: None,
+            iva_no_rec: Vec::new(),
+            iva_uso_comun: None,
+            otros_imp: Vec::new(),
             mnt_total: None,
         }
     }
@@ -368,22 +636,23 @@ impl DetalleLibro {
     /// Constructs a `DetalleLibro` from an existing [`Dte`].
     ///
     /// Automatically extracts counterparty information (receptor for sales, issuer for purchases),
-    /// issue date, and financial amounts.
+    /// issue date, and financial amounts. The counterparty name is cut at the 50 characters the ledger
+    /// allows, half of what a DTE does.
     #[must_use]
     pub fn from_dte(dte: &Dte, operacion: TipoOperacion) -> Self {
         let (rut, rzn) = match operacion {
             TipoOperacion::Venta => (
                 Some(dte.encabezado.receptor.rut_recep),
-                Some(dte.encabezado.receptor.rzn_soc_recep.clone()),
+                Some(recortar(&dte.encabezado.receptor.rzn_soc_recep)),
             ),
             TipoOperacion::Compra => (
                 Some(dte.encabezado.emisor.rut_emisor),
-                Some(dte.encabezado.emisor.rzn_soc.clone()),
+                Some(recortar(&dte.encabezado.emisor.rzn_soc)),
             ),
         };
 
         Self {
-            tipo_doc: dte.encabezado.id_doc.tipo_dte,
+            tipo_doc: dte.encabezado.id_doc.tipo_dte.into(),
             nro_doc: dte.encabezado.id_doc.folio,
             anulado: false,
             tasa_imp: dte.encabezado.totales.tasa_iva,
@@ -393,6 +662,9 @@ impl DetalleLibro {
             mnt_exe: dte.encabezado.totales.mnt_exe,
             mnt_neto: dte.encabezado.totales.mnt_neto,
             mnt_iva: dte.encabezado.totales.iva,
+            iva_no_rec: Vec::new(),
+            iva_uso_comun: None,
+            otros_imp: Vec::new(),
             mnt_total: Some(dte.encabezado.totales.mnt_total),
         }
     }
@@ -463,6 +735,27 @@ impl DetalleLibro {
         self
     }
 
+    /// Adds IVA that gives no credit. That amount must not be in [`Self::mnt_iva`].
+    #[must_use]
+    pub fn iva_no_recuperable(mut self, codigo: CodIvaNoRec, monto: Monto) -> Self {
+        self.iva_no_rec.push(IvaNoRecuperable { codigo, monto });
+        self
+    }
+
+    /// Sets the shared-use IVA. That amount must not be in [`Self::mnt_iva`].
+    #[must_use]
+    pub fn iva_uso_comun(mut self, m: Monto) -> Self {
+        self.iva_uso_comun = Some(m);
+        self
+    }
+
+    /// Adds a withheld or additional tax.
+    #[must_use]
+    pub fn otro_impuesto(mut self, impuesto: OtroImpuesto) -> Self {
+        self.otros_imp.push(impuesto);
+        self
+    }
+
     /// Sets the explicit total amount.
     #[must_use]
     pub fn mnt_total(mut self, m: Monto) -> Self {
@@ -470,12 +763,13 @@ impl DetalleLibro {
         self
     }
 
-    /// Returns the effective total amount, calculating `mnt_neto + mnt_iva + mnt_exe`
-    /// if `mnt_total` was not explicitly set.
+    /// Returns the effective total amount. If `mnt_total` was not set, adds the net, the exempt amount and
+    /// every kind of IVA, and subtracts the IVA withheld in full.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidMonto`] if calculating total overflows.
+    /// Returns [`Error::InvalidMonto`] if calculating total overflows, and [`Error::DteValidation`] if
+    /// there is another tax: only the document says whether it adds or subtracts, so set `mnt_total`.
     pub fn mnt_total_efectivo(&self) -> Result<Monto, Error> {
         if let Some(total) = self.mnt_total {
             return Ok(total);
@@ -490,8 +784,57 @@ impl DetalleLibro {
         if let Some(exe) = self.mnt_exe {
             total = total.add_monto(exe)?;
         }
+        if let Some(comun) = self.iva_uso_comun {
+            total = total.add_monto(comun)?;
+        }
+        for iva in &self.iva_no_rec {
+            total = total.add_monto(iva.monto)?;
+        }
+        for impuesto in &self.otros_imp {
+            if impuesto.codigo != OtroImpuesto::IVA_RETENIDO_TOTAL {
+                return Err(Error::DteValidation(format!(
+                    "document {} with tax {} needs an explicit total",
+                    self.nro_doc, impuesto.codigo
+                )));
+            }
+            total = total.sub_monto(impuesto.monto)?;
+        }
         Ok(total)
     }
+
+    /// Checks the limits of the format that the compiler cannot.
+    fn validar(&self) -> Result<(), Error> {
+        let problem = if !CODIGOS_LIBRO.contains(&self.tipo_doc.code()) {
+            Some("its type has no detail in a ledger")
+        } else if self
+            .rzn_soc
+            .as_ref()
+            .is_some_and(|r| r.chars().count() > MAX_RZN_SOC)
+        {
+            Some("the name has more than 50 characters")
+        } else if self.iva_no_rec.len() > 5 {
+            Some("more than 5 kinds of non-recoverable IVA")
+        } else if self.otros_imp.len() > 20 {
+            Some("more than 20 other taxes")
+        } else {
+            None
+        };
+        match problem {
+            Some(problem) => Err(Error::DteValidation(format!(
+                "ledger document {}-{}: {problem}",
+                self.tipo_doc, self.nro_doc
+            ))),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Characters allowed in `RznSoc`.
+const MAX_RZN_SOC: usize = 50;
+
+fn recortar(name: &str) -> String {
+    let cut: String = name.chars().take(MAX_RZN_SOC).collect();
+    cut.trim_end().to_owned()
 }
 
 #[cfg(feature = "serde")]
@@ -511,6 +854,9 @@ impl serde::Serialize for DetalleLibro {
             mnt_exe: self.mnt_exe,
             mnt_neto: self.mnt_neto,
             mnt_iva: self.mnt_iva,
+            iva_no_rec: self.iva_no_rec.clone(),
+            iva_uso_comun: self.iva_uso_comun,
+            otros_imp: self.otros_imp.clone(),
             mnt_total: self.mnt_total,
         };
         helper.serialize(serializer)
@@ -539,9 +885,48 @@ impl<'de> serde::Deserialize<'de> for DetalleLibro {
             mnt_exe: helper.mnt_exe,
             mnt_neto: helper.mnt_neto,
             mnt_iva: helper.mnt_iva,
+            iva_no_rec: helper.iva_no_rec,
+            iva_uso_comun: helper.iva_uso_comun,
+            otros_imp: helper.otros_imp,
             mnt_total: helper.mnt_total,
         })
     }
+}
+
+/// Non-recoverable IVA of a document type in a period (`TotIVANoRec`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TotalIvaNoRec {
+    /// Reason (`CodIVANoRec`).
+    pub codigo: CodIvaNoRec,
+    /// Documents with it (`TotOpIVANoRec`).
+    pub operaciones: u32,
+    /// Amount (`TotMntIVANoRec`).
+    pub monto: Monto,
+}
+
+/// Withheld or additional tax of a document type in a period (`TotOtrosImp`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TotalOtroImpuesto {
+    /// Tax code (`CodImp`).
+    pub codigo: u16,
+    /// Amount (`TotMntImp`).
+    pub monto: Monto,
+}
+
+/// Shared-use IVA of a document type in a period.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TotalUsoComun {
+    /// Documents with it (`TotOpIVAUsoComun`).
+    pub operaciones: u32,
+    /// Amount (`TotIVAUsoComun`).
+    pub iva: Monto,
+    /// Factor of the period (`FctProp`).
+    pub factor: FactorProporcionalidad,
+    /// Part that gives credit (`TotCredIVAUsoComun`).
+    pub credito: Monto,
 }
 
 /// Summary totals for a single document type within a tax period (`TotalesPeriodo` in SII schema).
@@ -549,7 +934,7 @@ impl<'de> serde::Deserialize<'de> for DetalleLibro {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct TotalesPeriodo {
     /// Document type summarized (`TpoDoc`).
-    pub tpo_doc: TipoDte,
+    pub tpo_doc: TipoDocLibro,
     /// Total count of documents of this type (`TotDoc`).
     pub tot_doc: u32,
     /// Count of annulled documents (`TotAnulado`).
@@ -560,6 +945,15 @@ pub struct TotalesPeriodo {
     pub tot_mnt_neto: Monto,
     /// Total IVA amount (`TotMntIVA`).
     pub tot_mnt_iva: Monto,
+    /// Non-recoverable IVA by reason.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub tot_iva_no_rec: Vec<TotalIvaNoRec>,
+    /// Shared-use IVA.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub tot_iva_uso_comun: Option<TotalUsoComun>,
+    /// Withheld or additional taxes by code.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub tot_otros_imp: Vec<TotalOtroImpuesto>,
     /// Total amount (`TotMntTotal`).
     pub tot_mnt_total: Monto,
 }
@@ -567,14 +961,17 @@ pub struct TotalesPeriodo {
 impl TotalesPeriodo {
     /// Creates a new `TotalesPeriodo` initialized to zero amounts.
     #[must_use]
-    pub fn new(tpo_doc: TipoDte, tot_doc: u32) -> Self {
+    pub fn new(tpo_doc: impl Into<TipoDocLibro>, tot_doc: u32) -> Self {
         Self {
-            tpo_doc,
+            tpo_doc: tpo_doc.into(),
             tot_doc,
             tot_anulado: None,
             tot_mnt_exe: Monto::ZERO,
             tot_mnt_neto: Monto::ZERO,
             tot_mnt_iva: Monto::ZERO,
+            tot_iva_no_rec: Vec::new(),
+            tot_iva_uso_comun: None,
+            tot_otros_imp: Vec::new(),
             tot_mnt_total: Monto::ZERO,
         }
     }
@@ -617,17 +1014,28 @@ impl TotalesPeriodo {
 
 /// Accumulator used internally to aggregate totals per document type.
 struct TotalesAccumulator {
-    tipo: TipoDte,
+    tipo: TipoDocLibro,
     tot_doc: u32,
     tot_anulado: u32,
     tot_mnt_exe: Monto,
     tot_mnt_neto: Monto,
     tot_mnt_iva: Monto,
+    iva_no_rec: BTreeMap<CodIvaNoRec, (u32, Monto)>,
+    iva_uso_comun: Option<(u32, Monto)>,
+    otros_imp: BTreeMap<u16, Monto>,
     tot_mnt_total: Monto,
 }
 
+/// Adds one document to a count and its amount.
+fn acumular((count, amount): (u32, Monto), monto: Monto) -> Result<(u32, Monto), Error> {
+    let count = count
+        .checked_add(1)
+        .ok_or_else(|| Error::DteValidation("operation count overflow".into()))?;
+    Ok((count, amount.add_monto(monto)?))
+}
+
 impl TotalesAccumulator {
-    fn new(tipo: TipoDte) -> Self {
+    fn new(tipo: TipoDocLibro) -> Self {
         Self {
             tipo,
             tot_doc: 0,
@@ -635,6 +1043,9 @@ impl TotalesAccumulator {
             tot_mnt_exe: Monto::ZERO,
             tot_mnt_neto: Monto::ZERO,
             tot_mnt_iva: Monto::ZERO,
+            iva_no_rec: BTreeMap::new(),
+            iva_uso_comun: None,
+            otros_imp: BTreeMap::new(),
             tot_mnt_total: Monto::ZERO,
         }
     }
@@ -662,13 +1073,41 @@ impl TotalesAccumulator {
         if let Some(iva) = doc.mnt_iva {
             self.tot_mnt_iva = self.tot_mnt_iva.add_monto(iva)?;
         }
+        for iva in &doc.iva_no_rec {
+            let previous = self.iva_no_rec.get(&iva.codigo).copied();
+            let total = acumular(previous.unwrap_or((0, Monto::ZERO)), iva.monto)?;
+            self.iva_no_rec.insert(iva.codigo, total);
+        }
+        if let Some(comun) = doc.iva_uso_comun {
+            let previous = self.iva_uso_comun.unwrap_or((0, Monto::ZERO));
+            self.iva_uso_comun = Some(acumular(previous, comun)?);
+        }
+        for impuesto in &doc.otros_imp {
+            let previous = self.otros_imp.get(&impuesto.codigo).copied();
+            let total = previous.unwrap_or(Monto::ZERO).add_monto(impuesto.monto)?;
+            self.otros_imp.insert(impuesto.codigo, total);
+        }
         let total = doc.mnt_total_efectivo()?;
         self.tot_mnt_total = self.tot_mnt_total.add_monto(total)?;
         Ok(())
     }
 
-    fn into_totales(self) -> TotalesPeriodo {
-        TotalesPeriodo {
+    fn into_totales(self, factor: Option<FactorProporcionalidad>) -> Result<TotalesPeriodo, Error> {
+        let tot_iva_uso_comun = match (self.iva_uso_comun, factor) {
+            (None, _) => None,
+            (Some(_), None) => {
+                return Err(Error::DteValidation(
+                    "shared-use IVA needs the proportionality factor of the period".into(),
+                ));
+            }
+            (Some((operaciones, iva)), Some(factor)) => Some(TotalUsoComun {
+                operaciones,
+                iva,
+                factor,
+                credito: factor.aplicar(iva)?,
+            }),
+        };
+        Ok(TotalesPeriodo {
             tpo_doc: self.tipo,
             tot_doc: self.tot_doc,
             tot_anulado: if self.tot_anulado > 0 {
@@ -679,8 +1118,23 @@ impl TotalesAccumulator {
             tot_mnt_exe: self.tot_mnt_exe,
             tot_mnt_neto: self.tot_mnt_neto,
             tot_mnt_iva: self.tot_mnt_iva,
+            tot_iva_no_rec: self
+                .iva_no_rec
+                .into_iter()
+                .map(|(codigo, (operaciones, monto))| TotalIvaNoRec {
+                    codigo,
+                    operaciones,
+                    monto,
+                })
+                .collect(),
+            tot_iva_uso_comun,
+            tot_otros_imp: self
+                .otros_imp
+                .into_iter()
+                .map(|(codigo, monto)| TotalOtroImpuesto { codigo, monto })
+                .collect(),
             tot_mnt_total: self.tot_mnt_total,
-        }
+        })
     }
 }
 
@@ -719,6 +1173,7 @@ pub struct LibroCompraVenta {
     envio_id: String,
     detalles: Vec<DetalleLibro>,
     totales_manuales: Vec<TotalesPeriodo>,
+    factor_proporcionalidad: Option<FactorProporcionalidad>,
 }
 
 impl LibroCompraVenta {
@@ -747,7 +1202,16 @@ impl LibroCompraVenta {
             envio_id: default_id,
             detalles: Vec::new(),
             totales_manuales: Vec::new(),
+            factor_proporcionalidad: None,
         }
+    }
+
+    /// Sets the share of the shared-use IVA that gives credit in the period. Required when a purchase has
+    /// [`DetalleLibro::iva_uso_comun`].
+    #[must_use]
+    pub fn factor_proporcionalidad(mut self, factor: FactorProporcionalidad) -> Self {
+        self.factor_proporcionalidad = Some(factor);
+        self
     }
 
     /// Sets the ledger kind ([`TipoLibro::Mensual`], [`TipoLibro::Especial`], [`TipoLibro::Rectifica`]).
@@ -764,7 +1228,7 @@ impl LibroCompraVenta {
         self
     }
 
-    /// Sets the optional notification folio.
+    /// Sets the notification folio. The SII requires it in an [`TipoLibro::Especial`] ledger.
     #[must_use]
     pub fn folio_notificacion(mut self, folio: u64) -> Self {
         self.caratula.folio_notificacion = Some(folio);
@@ -840,7 +1304,8 @@ impl LibroCompraVenta {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidMonto`] or [`Error::DteValidation`] if summation overflows.
+    /// Returns [`Error::InvalidMonto`] or [`Error::DteValidation`] if summation overflows, or if there is
+    /// shared-use IVA and no [`Self::factor_proporcionalidad`].
     pub fn calcular_totales(&self) -> Result<Vec<TotalesPeriodo>, Error> {
         if !self.totales_manuales.is_empty() {
             return Ok(self.totales_manuales.clone());
@@ -854,18 +1319,26 @@ impl LibroCompraVenta {
             entry.add_document(doc)?;
         }
 
-        Ok(groups
+        groups
             .into_values()
-            .map(TotalesAccumulator::into_totales)
-            .collect())
+            .map(|group| group.into_totales(self.factor_proporcionalidad))
+            .collect()
     }
 
     /// Serializes the unsigned ledger XML, timestamping `TmstFirma` from `clock`.
     ///
     /// # Errors
     ///
-    /// Returns [`Error`] if serialization fails or calculations overflow.
+    /// Returns [`Error`] if serialization fails, calculations overflow, a document breaks a limit of the
+    /// format, or an [`TipoLibro::Especial`] ledger has no notification folio.
     pub fn to_xml(&self, clock: &dyn Clock) -> Result<Vec<u8>, Error> {
+        if self.caratula.tipo_libro == TipoLibro::Especial
+            && self.caratula.folio_notificacion.is_none()
+        {
+            return Err(Error::DteValidation(
+                "an ESPECIAL ledger needs FolioNotificacion".into(),
+            ));
+        }
         let mut out = String::new();
         let _ = write!(
             out,
@@ -951,10 +1424,41 @@ fn write_resumen_periodo(out: &mut String, totales: &[TotalesPeriodo]) {
         }
         let _ = write!(
             out,
-            "<TotMntExe>{exe}</TotMntExe><TotMntNeto>{neto}</TotMntNeto><TotMntIVA>{iva}</TotMntIVA><TotMntTotal>{total}</TotMntTotal></TotalesPeriodo>",
+            "<TotMntExe>{exe}</TotMntExe><TotMntNeto>{neto}</TotMntNeto><TotMntIVA>{iva}</TotMntIVA>",
             exe = t.tot_mnt_exe.as_pesos(),
             neto = t.tot_mnt_neto.as_pesos(),
             iva = t.tot_mnt_iva.as_pesos(),
+        );
+        for iva in &t.tot_iva_no_rec {
+            let _ = write!(
+                out,
+                "<TotIVANoRec><CodIVANoRec>{codigo}</CodIVANoRec><TotOpIVANoRec>{operaciones}</TotOpIVANoRec><TotMntIVANoRec>{monto}</TotMntIVANoRec></TotIVANoRec>",
+                codigo = iva.codigo.code(),
+                operaciones = iva.operaciones,
+                monto = iva.monto.as_pesos(),
+            );
+        }
+        if let Some(comun) = t.tot_iva_uso_comun {
+            let _ = write!(
+                out,
+                "<TotOpIVAUsoComun>{operaciones}</TotOpIVAUsoComun><TotIVAUsoComun>{iva}</TotIVAUsoComun><FctProp>{factor}</FctProp><TotCredIVAUsoComun>{credito}</TotCredIVAUsoComun>",
+                operaciones = comun.operaciones,
+                iva = comun.iva.as_pesos(),
+                factor = comun.factor,
+                credito = comun.credito.as_pesos(),
+            );
+        }
+        for impuesto in &t.tot_otros_imp {
+            let _ = write!(
+                out,
+                "<TotOtrosImp><CodImp>{codigo}</CodImp><TotMntImp>{monto}</TotMntImp></TotOtrosImp>",
+                codigo = impuesto.codigo,
+                monto = impuesto.monto.as_pesos(),
+            );
+        }
+        let _ = write!(
+            out,
+            "<TotMntTotal>{total}</TotMntTotal></TotalesPeriodo>",
             total = t.tot_mnt_total.as_pesos(),
         );
     }
@@ -962,6 +1466,7 @@ fn write_resumen_periodo(out: &mut String, totales: &[TotalesPeriodo]) {
 }
 
 fn write_detalle(out: &mut String, d: &DetalleLibro) -> Result<(), Error> {
+    d.validar()?;
     let _ = write!(
         out,
         "<Detalle><TpoDoc>{tpo}</TpoDoc><NroDoc>{nro}</NroDoc>",
@@ -992,6 +1497,28 @@ fn write_detalle(out: &mut String, d: &DetalleLibro) -> Result<(), Error> {
     }
     if let Some(iva) = d.mnt_iva {
         let _ = write!(out, "<MntIVA>{}</MntIVA>", iva.as_pesos());
+    }
+    for iva in &d.iva_no_rec {
+        let _ = write!(
+            out,
+            "<IVANoRec><CodIVANoRec>{}</CodIVANoRec><MntIVANoRec>{}</MntIVANoRec></IVANoRec>",
+            iva.codigo.code(),
+            iva.monto.as_pesos(),
+        );
+    }
+    if let Some(comun) = d.iva_uso_comun {
+        let _ = write!(out, "<IVAUsoComun>{}</IVAUsoComun>", comun.as_pesos());
+    }
+    for impuesto in &d.otros_imp {
+        let _ = write!(out, "<OtrosImp><CodImp>{}</CodImp>", impuesto.codigo);
+        if let Some(tasa) = impuesto.tasa {
+            let _ = write!(out, "<TasaImp>{tasa}</TasaImp>");
+        }
+        let _ = write!(
+            out,
+            "<MntImp>{}</MntImp></OtrosImp>",
+            impuesto.monto.as_pesos()
+        );
     }
     if let Some(total) = d.mnt_total {
         let _ = write!(out, "<MntTotal>{}</MntTotal>", total.as_pesos());

@@ -11,7 +11,8 @@ use crate::caf::Caf;
 use crate::codes::TipoDte;
 use crate::error::Error;
 use crate::ted::{Dd, Ted};
-use crate::types::{Clock, Monto, Rut};
+use crate::types::{Clock, Monto, Rut, format_timestamp};
+use crate::xml_doc::decode_iso_8859_1;
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::writer::Writer;
 use std::io::Cursor;
@@ -75,6 +76,7 @@ struct IdDocHelper {
     fch_emis: String,
     fch_venc: Option<String>,
     ind_servicio: Option<u8>,
+    ind_mnt_neto: Option<u8>,
     term_pago_cdg: Option<u8>,
     fma_pago: Option<u8>,
     tipo_despacho: Option<u8>,
@@ -341,6 +343,122 @@ impl CdgItem {
     }
 }
 
+/// Percentage with up to two decimals, in hundredths: `Porcentaje::from_centesimas(1250)` is 12.5 %.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Porcentaje(u32);
+
+impl Porcentaje {
+    /// A percentage from its hundredths (`400` = 4 %).
+    #[must_use]
+    pub const fn from_centesimas(centesimas: u32) -> Self {
+        Self(centesimas)
+    }
+
+    /// The percentage in hundredths.
+    #[must_use]
+    pub const fn centesimas(self) -> u32 {
+        self.0
+    }
+
+    /// `true` between 0.01 % and 100 %, the only values a discount can take.
+    const fn is_valid(self) -> bool {
+        self.0 > 0 && self.0 <= 10_000
+    }
+}
+
+impl std::fmt::Display for Porcentaje {
+    /// Without trailing zeros: `4`, `12.5`, `12.25`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (whole, fraction) = (self.0 / 100, self.0 % 100);
+        if fraction == 0 {
+            write!(f, "{whole}")
+        } else if fraction % 10 == 0 {
+            write!(f, "{whole}.{}", fraction / 10)
+        } else {
+            write!(f, "{whole}.{fraction:02}")
+        }
+    }
+}
+
+/// Whether a global movement lowers or raises the document (`TpoMov`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum TipoMovimiento {
+    /// `D`: discount.
+    Descuento,
+    /// `R`: surcharge.
+    Recargo,
+}
+
+/// Value of a global discount or surcharge (`TpoValor` and `ValorDR`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ValorDescuentoRecargo {
+    /// `%` of the lines it applies to.
+    Porcentaje(Porcentaje),
+    /// `$`: a fixed amount in pesos.
+    Monto(Monto),
+}
+
+/// Global discount or surcharge (`DscRcgGlobal` in SII schema).
+///
+/// The totals of the document already include it: the SDK writes it and does not recompute amounts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct DescuentoRecargoGlobal {
+    /// Sequential line number (`NroLinDR`, 1..=20).
+    pub nro_lin_dr: u32,
+    /// Discount or surcharge (`TpoMov`).
+    pub tpo_mov: TipoMovimiento,
+    /// Description (`GlosaDR`, max 45 characters).
+    pub glosa_dr: Option<String>,
+    /// Percentage or amount (`TpoValor`, `ValorDR`).
+    pub valor_dr: ValorDescuentoRecargo,
+    /// `true` when it applies to the exempt lines (`IndExeDR` = 1); otherwise, to the taxable ones.
+    pub exento: bool,
+}
+
+impl DescuentoRecargoGlobal {
+    /// A discount on the taxable lines.
+    #[must_use]
+    pub const fn descuento(nro_lin_dr: u32, valor_dr: ValorDescuentoRecargo) -> Self {
+        Self {
+            nro_lin_dr,
+            tpo_mov: TipoMovimiento::Descuento,
+            glosa_dr: None,
+            valor_dr,
+            exento: false,
+        }
+    }
+
+    /// A surcharge on the taxable lines.
+    #[must_use]
+    pub const fn recargo(nro_lin_dr: u32, valor_dr: ValorDescuentoRecargo) -> Self {
+        Self {
+            nro_lin_dr,
+            tpo_mov: TipoMovimiento::Recargo,
+            glosa_dr: None,
+            valor_dr,
+            exento: false,
+        }
+    }
+
+    /// Sets the description (`GlosaDR`).
+    #[must_use]
+    pub fn glosa(mut self, glosa: impl Into<String>) -> Self {
+        self.glosa_dr = Some(glosa.into());
+        self
+    }
+
+    /// Applies it to the exempt lines instead of the taxable ones.
+    #[must_use]
+    pub const fn sobre_exentos(mut self) -> Self {
+        self.exento = true;
+        self
+    }
+}
+
 /// Line item detail (`Detalle` in SII schema).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -361,6 +479,10 @@ pub struct Detalle {
     pub unmd_item: Option<String>,
     /// Unit price (`PrcItem`).
     pub prc_item: Option<Monto>,
+    /// Line discount as a percentage (`DescuentoPct`).
+    pub descuento_pct: Option<Porcentaje>,
+    /// Line discount in pesos (`DescuentoMonto`), already subtracted from `monto_item`.
+    pub descuento_monto: Option<Monto>,
     /// Total line amount (`MontoItem`).
     pub monto_item: Monto,
 }
@@ -378,6 +500,8 @@ impl Detalle {
             qty_item: None,
             unmd_item: None,
             prc_item: None,
+            descuento_pct: None,
+            descuento_monto: None,
             monto_item,
         }
     }
@@ -393,6 +517,15 @@ impl Detalle {
     #[must_use]
     pub const fn prc(mut self, prc: Monto) -> Self {
         self.prc_item = Some(prc);
+        self
+    }
+
+    /// Sets the line discount: its percentage, when it was agreed as one, and its amount in pesos.
+    /// `monto_item` is the line amount after the discount.
+    #[must_use]
+    pub const fn descuento(mut self, pct: Option<Porcentaje>, monto: Monto) -> Self {
+        self.descuento_pct = pct;
+        self.descuento_monto = Some(monto);
         self
     }
 
@@ -438,6 +571,9 @@ pub struct IdDoc {
     pub fch_venc: Option<time::Date>,
     /// Service indicator (`IndServicio`).
     pub ind_servicio: Option<u8>,
+    /// Net amounts indicator of a boleta (`IndMntNeto`): 2 when the prices and line amounts have no
+    /// VAT. Without it the SII reads them with VAT included.
+    pub ind_mnt_neto: Option<u8>,
     /// Payment terms code (`TermPagoCdg`).
     pub term_pago_cdg: Option<u8>,
     /// Payment method (`FmaPago`).
@@ -460,6 +596,7 @@ impl serde::Serialize for IdDoc {
             fch_emis: format_date(&self.fch_emis),
             fch_venc: self.fch_venc.as_ref().map(format_date),
             ind_servicio: self.ind_servicio,
+            ind_mnt_neto: self.ind_mnt_neto,
             term_pago_cdg: self.term_pago_cdg,
             fma_pago: self.fma_pago,
             tipo_despacho: self.tipo_despacho,
@@ -487,6 +624,7 @@ impl<'de> serde::Deserialize<'de> for IdDoc {
             fch_emis,
             fch_venc,
             ind_servicio: helper.ind_servicio,
+            ind_mnt_neto: helper.ind_mnt_neto,
             term_pago_cdg: helper.term_pago_cdg,
             fma_pago: helper.fma_pago,
             tipo_despacho: helper.tipo_despacho,
@@ -505,6 +643,7 @@ impl IdDoc {
             fch_emis,
             fch_venc: None,
             ind_servicio: None,
+            ind_mnt_neto: None,
             term_pago_cdg: None,
             fma_pago: None,
             tipo_despacho: None,
@@ -523,6 +662,13 @@ impl IdDoc {
     #[must_use]
     pub const fn ind_servicio(mut self, ind: u8) -> Self {
         self.ind_servicio = Some(ind);
+        self
+    }
+
+    /// Sets the net amounts indicator of a boleta (2 = the lines have no VAT).
+    #[must_use]
+    pub const fn ind_mnt_neto(mut self, ind: u8) -> Self {
+        self.ind_mnt_neto = Some(ind);
         self
     }
 
@@ -797,6 +943,9 @@ pub struct Dte {
     pub encabezado: Encabezado,
     /// Document line items.
     pub detalles: Vec<Detalle>,
+    /// Global discounts and surcharges (`DscRcgGlobal`).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub descuentos_globales: Vec<DescuentoRecargoGlobal>,
     /// Document references (`Referencia`).
     pub referencias: Vec<Referencia>,
 }
@@ -865,8 +1014,25 @@ impl Dte {
             id,
             encabezado,
             detalles,
+            descuentos_globales: Vec::new(),
             referencias,
         })
+    }
+
+    /// Adds the global discounts and surcharges of the document. The totals must already include
+    /// them.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::DteValidation`] if there are more than 20, their lines are not numbered from
+    /// 1, or one has no positive value.
+    pub fn con_descuentos_globales(
+        mut self,
+        descuentos: Vec<DescuentoRecargoGlobal>,
+    ) -> Result<Self, Error> {
+        validate_descuentos_globales(&descuentos)?;
+        self.descuentos_globales = descuentos;
+        Ok(self)
     }
 
     /// Creates a builder for Factura Electrónica (afecta a IVA 19 %) - Tipo 33.
@@ -937,8 +1103,12 @@ impl Dte {
             write_detalle(&mut writer, detalle)?;
         }
 
+        for descuento in &self.descuentos_globales {
+            write_descuento_global(&mut writer, descuento)?;
+        }
+
         for referencia in &self.referencias {
-            write_referencia(&mut writer, referencia)?;
+            write_referencia(&mut writer, referencia, self.is_boleta())?;
         }
 
         writer
@@ -1060,6 +1230,7 @@ impl Dte {
 pub struct DteTimbrado {
     dte: Dte,
     ted: Ted,
+    tmst_firma: String,
 }
 
 impl DteTimbrado {
@@ -1108,12 +1279,14 @@ impl DteTimbrado {
             stamped_dte.id = format!("F{}T{}", folio, dte.tipo().code());
         }
 
-        let dd = Dd::from_dte(&stamped_dte, caf, folio, &clock.now())?;
+        let now = clock.now();
+        let dd = Dd::from_dte(&stamped_dte, caf, folio, &now)?;
         let ted = Ted::new(dd, caf)?;
 
         Ok(Self {
             dte: stamped_dte,
             ted,
+            tmst_firma: format_timestamp(&now),
         })
     }
 
@@ -1187,7 +1360,9 @@ impl DteTimbrado {
         self.dte.is_envio_dte()
     }
 
-    /// Serializes the stamped DTE to XML (`<DTE version="1.0">...<Documento ID="...">...<TED>...</TED></Documento></DTE>`).
+    /// Serializes the stamped DTE to XML (`<DTE version="1.0">...<Documento ID="...">...<TED>...</TED><TmstFirma>...</TmstFirma></Documento></DTE>`).
+    ///
+    /// `TmstFirma` is the moment of the stamp: the document is signed right after it.
     ///
     /// # Errors
     ///
@@ -1213,13 +1388,20 @@ impl DteTimbrado {
             write_detalle(&mut writer, detalle)?;
         }
 
-        for referencia in &self.dte.referencias {
-            write_referencia(&mut writer, referencia)?;
+        for descuento in &self.dte.descuentos_globales {
+            write_descuento_global(&mut writer, descuento)?;
         }
 
-        // Insert the raw TED XML into writer cursor
-        std::io::Write::write_all(writer.get_mut(), self.ted.raw_ted())
+        for referencia in &self.dte.referencias {
+            write_referencia(&mut writer, referencia, self.is_boleta())?;
+        }
+
+        // The stamp is signed as ISO-8859-1 and the document is built in UTF-8. Uploading it converts
+        // the whole document back, which restores the exact bytes that were signed.
+        let ted = decode_iso_8859_1(self.ted.raw_ted());
+        std::io::Write::write_all(writer.get_mut(), ted.as_bytes())
             .map_err(|e| Error::Xml(e.to_string()))?;
+        write_element(&mut writer, "TmstFirma", &self.tmst_firma)?;
 
         writer
             .write_event(Event::End(BytesEnd::new("Documento")))
@@ -1803,7 +1985,8 @@ impl BoletaBuilder {
 
         let totales = Totales::afecto(neto, mnt_exe_opt)?;
 
-        let mut id_doc = IdDoc::new(TipoDte::Boleta, folio, fch_emis);
+        // This builder adds VAT on top of the lines, so it has to say that they are net.
+        let mut id_doc = IdDoc::new(TipoDte::Boleta, folio, fch_emis).ind_mnt_neto(2);
         if let Some(venc) = self.fch_venc {
             id_doc = id_doc.fch_venc(venc);
         }
@@ -2724,6 +2907,42 @@ fn validate_detalles(detalles: &[Detalle]) -> Result<(), Error> {
                 "negative line amount at line {expected_line}"
             )));
         }
+        if item.descuento_pct.is_some_and(|pct| !pct.is_valid())
+            || item.descuento_monto.is_some_and(|m| m < Monto::ZERO)
+        {
+            return Err(Error::DteValidation(format!(
+                "invalid discount at line {expected_line}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_descuentos_globales(descuentos: &[DescuentoRecargoGlobal]) -> Result<(), Error> {
+    if descuentos.len() > 20 {
+        return Err(Error::DteValidation(
+            "a document takes at most 20 global discounts or surcharges".into(),
+        ));
+    }
+    for (i, item) in descuentos.iter().enumerate() {
+        let expected_line = u32::try_from(i)
+            .map_err(|_| Error::DteValidation("global discount count overflow".into()))?
+            .saturating_add(1);
+        if item.nro_lin_dr != expected_line {
+            return Err(Error::DteValidation(format!(
+                "inconsistent global discount line number: expected {expected_line}, got {}",
+                item.nro_lin_dr
+            )));
+        }
+        let valid = match item.valor_dr {
+            ValorDescuentoRecargo::Porcentaje(pct) => pct.is_valid(),
+            ValorDescuentoRecargo::Monto(monto) => monto > Monto::ZERO,
+        };
+        if !valid {
+            return Err(Error::DteValidation(format!(
+                "invalid value in global discount {expected_line}"
+            )));
+        }
     }
     Ok(())
 }
@@ -2758,7 +2977,11 @@ fn validate_referencias(tipo: TipoDte, referencias: &[Referencia]) -> Result<(),
             )));
         }
 
-        if tipo.requires_reference() {
+        // A note says once what it does to the document it corrects. Any other reference beside that
+        // one (such as the `SET` of the certification cases) goes without a code.
+        let complementary =
+            ref_item.cod_ref.is_none() && referencias.iter().any(|other| other.cod_ref.is_some());
+        if tipo.requires_reference() && !complementary {
             match ref_item.cod_ref {
                 Some(1..=3) => {}
                 Some(invalid) => {
@@ -2793,9 +3016,8 @@ fn write_element<W: std::io::Write>(
     writer
         .write_event(Event::Start(BytesStart::new(tag)))
         .map_err(|e| Error::Xml(e.to_string()))?;
-    let escaped = quick_xml::escape::escape(text);
     writer
-        .write_event(Event::Text(BytesText::new(&escaped)))
+        .write_event(Event::Text(BytesText::new(text)))
         .map_err(|e| Error::Xml(e.to_string()))?;
     writer
         .write_event(Event::End(BytesEnd::new(tag)))
@@ -2811,13 +3033,14 @@ fn write_encabezado<W: std::io::Write>(
         .write_event(Event::Start(BytesStart::new("Encabezado")))
         .map_err(|e| Error::Xml(e.to_string()))?;
 
+    let boleta = enc.id_doc.tipo_dte.is_boleta();
     write_id_doc(writer, &enc.id_doc)?;
-    write_emisor(writer, &enc.emisor)?;
-    write_receptor(writer, &enc.receptor)?;
-    if let Some(trans) = &enc.transporte {
+    write_emisor(writer, &enc.emisor, boleta)?;
+    write_receptor(writer, &enc.receptor, boleta)?;
+    if let Some(trans) = enc.transporte.as_ref().filter(|_| !boleta) {
         write_transporte(writer, trans)?;
     }
-    write_totales(writer, &enc.totales)?;
+    write_totales(writer, &enc.totales, boleta)?;
 
     writer
         .write_event(Event::End(BytesEnd::new("Encabezado")))
@@ -2869,6 +3092,10 @@ fn write_transporte<W: std::io::Write>(
     Ok(())
 }
 
+/// Service indicator of a boleta when the caller sets none: 3, sales and services.
+const IND_SERVICIO_VENTAS: u8 = 3;
+
+/// The order of the elements is the one of the official formats (DTE v2.5, boletas v4.2).
 fn write_id_doc<W: std::io::Write>(writer: &mut Writer<W>, id_doc: &IdDoc) -> Result<(), Error> {
     writer
         .write_event(Event::Start(BytesStart::new("IdDoc")))
@@ -2878,23 +3105,31 @@ fn write_id_doc<W: std::io::Write>(writer: &mut Writer<W>, id_doc: &IdDoc) -> Re
     write_element(writer, "Folio", &id_doc.folio.to_string())?;
     write_element(writer, "FchEmis", &format_date(&id_doc.fch_emis))?;
 
-    if let Some(td) = id_doc.tipo_despacho {
-        write_element(writer, "TipoDespacho", &td.to_string())?;
-    }
-    if let Some(it) = id_doc.ind_traslado {
-        write_element(writer, "IndTraslado", &it.to_string())?;
-    }
-    if let Some(ind) = id_doc.ind_servicio {
-        write_element(writer, "IndServicio", &ind.to_string())?;
+    if id_doc.tipo_dte.is_boleta() {
+        let servicio = id_doc.ind_servicio.unwrap_or(IND_SERVICIO_VENTAS);
+        write_element(writer, "IndServicio", &servicio.to_string())?;
+        if let Some(ind) = id_doc.ind_mnt_neto {
+            write_element(writer, "IndMntNeto", &ind.to_string())?;
+        }
+    } else {
+        if let Some(td) = id_doc.tipo_despacho {
+            write_element(writer, "TipoDespacho", &td.to_string())?;
+        }
+        if let Some(it) = id_doc.ind_traslado {
+            write_element(writer, "IndTraslado", &it.to_string())?;
+        }
+        if let Some(ind) = id_doc.ind_servicio {
+            write_element(writer, "IndServicio", &ind.to_string())?;
+        }
+        if let Some(fma) = id_doc.fma_pago {
+            write_element(writer, "FmaPago", &fma.to_string())?;
+        }
+        if let Some(cdg) = id_doc.term_pago_cdg {
+            write_element(writer, "TermPagoCdg", &cdg.to_string())?;
+        }
     }
     if let Some(venc) = &id_doc.fch_venc {
         write_element(writer, "FchVenc", &format_date(venc))?;
-    }
-    if let Some(cdg) = id_doc.term_pago_cdg {
-        write_element(writer, "TermPagoCdg", &cdg.to_string())?;
-    }
-    if let Some(fma) = id_doc.fma_pago {
-        write_element(writer, "FmaPago", &fma.to_string())?;
     }
 
     writer
@@ -2903,17 +3138,29 @@ fn write_id_doc<W: std::io::Write>(writer: &mut Writer<W>, id_doc: &IdDoc) -> Re
     Ok(())
 }
 
-fn write_emisor<W: std::io::Write>(writer: &mut Writer<W>, emisor: &Emisor) -> Result<(), Error> {
+/// A boleta names the issuer with other elements and does not carry its economic activity.
+fn write_emisor<W: std::io::Write>(
+    writer: &mut Writer<W>,
+    emisor: &Emisor,
+    boleta: bool,
+) -> Result<(), Error> {
     writer
         .write_event(Event::Start(BytesStart::new("Emisor")))
         .map_err(|e| Error::Xml(e.to_string()))?;
 
+    let (razon_social, giro) = if boleta {
+        ("RznSocEmisor", "GiroEmisor")
+    } else {
+        ("RznSoc", "GiroEmis")
+    };
     write_element(writer, "RUTEmisor", &emisor.rut_emisor.to_string())?;
-    write_element(writer, "RznSoc", &emisor.rzn_soc)?;
-    write_element(writer, "GiroEmis", &emisor.giro_emis)?;
+    write_element(writer, razon_social, &emisor.rzn_soc)?;
+    write_element(writer, giro, &emisor.giro_emis)?;
 
-    for act in &emisor.acteco {
-        write_element(writer, "Acteco", &act.to_string())?;
+    if !boleta {
+        for act in &emisor.acteco {
+            write_element(writer, "Acteco", &act.to_string())?;
+        }
     }
     if let Some(cdg) = &emisor.cdg_sii_sucur {
         write_element(writer, "CdgSIISucur", cdg)?;
@@ -2935,6 +3182,7 @@ fn write_emisor<W: std::io::Write>(writer: &mut Writer<W>, emisor: &Emisor) -> R
 fn write_receptor<W: std::io::Write>(
     writer: &mut Writer<W>,
     receptor: &Receptor,
+    boleta: bool,
 ) -> Result<(), Error> {
     writer
         .write_event(Event::Start(BytesStart::new("Receptor")))
@@ -2943,7 +3191,7 @@ fn write_receptor<W: std::io::Write>(
     write_element(writer, "RUTRecep", &receptor.rut_recep.to_string())?;
     write_element(writer, "RznSocRecep", &receptor.rzn_soc_recep)?;
 
-    if let Some(giro) = &receptor.giro_recep {
+    if let Some(giro) = receptor.giro_recep.as_ref().filter(|_| !boleta) {
         write_element(writer, "GiroRecep", giro)?;
     }
     if let Some(dir) = &receptor.dir_recep {
@@ -2965,6 +3213,7 @@ fn write_receptor<W: std::io::Write>(
 fn write_totales<W: std::io::Write>(
     writer: &mut Writer<W>,
     totales: &Totales,
+    boleta: bool,
 ) -> Result<(), Error> {
     writer
         .write_event(Event::Start(BytesStart::new("Totales")))
@@ -2976,7 +3225,7 @@ fn write_totales<W: std::io::Write>(
     if let Some(exe) = totales.mnt_exe {
         write_element(writer, "MntExe", &exe.to_string())?;
     }
-    if let Some(tasa) = totales.tasa_iva {
+    if let Some(tasa) = totales.tasa_iva.filter(|_| !boleta) {
         write_element(writer, "TasaIVA", &tasa.to_string())?;
     }
     if let Some(iva) = totales.iva {
@@ -3029,6 +3278,12 @@ fn write_detalle<W: std::io::Write>(
     if let Some(prc) = detalle.prc_item {
         write_element(writer, "PrcItem", &prc.to_string())?;
     }
+    if let Some(pct) = detalle.descuento_pct {
+        write_element(writer, "DescuentoPct", &pct.to_string())?;
+    }
+    if let Some(monto) = detalle.descuento_monto {
+        write_element(writer, "DescuentoMonto", &monto.to_string())?;
+    }
 
     write_element(writer, "MontoItem", &detalle.monto_item.to_string())?;
 
@@ -3038,9 +3293,43 @@ fn write_detalle<W: std::io::Write>(
     Ok(())
 }
 
+fn write_descuento_global<W: std::io::Write>(
+    writer: &mut Writer<W>,
+    descuento: &DescuentoRecargoGlobal,
+) -> Result<(), Error> {
+    writer
+        .write_event(Event::Start(BytesStart::new("DscRcgGlobal")))
+        .map_err(|e| Error::Xml(e.to_string()))?;
+
+    write_element(writer, "NroLinDR", &descuento.nro_lin_dr.to_string())?;
+    let tpo_mov = match descuento.tpo_mov {
+        TipoMovimiento::Descuento => "D",
+        TipoMovimiento::Recargo => "R",
+    };
+    write_element(writer, "TpoMov", tpo_mov)?;
+    if let Some(glosa) = &descuento.glosa_dr {
+        write_element(writer, "GlosaDR", glosa)?;
+    }
+    let (tpo_valor, valor) = match descuento.valor_dr {
+        ValorDescuentoRecargo::Porcentaje(pct) => ("%", pct.to_string()),
+        ValorDescuentoRecargo::Monto(monto) => ("$", monto.to_string()),
+    };
+    write_element(writer, "TpoValor", tpo_valor)?;
+    write_element(writer, "ValorDR", &valor)?;
+    if descuento.exento {
+        write_element(writer, "IndExeDR", "1")?;
+    }
+
+    writer
+        .write_event(Event::End(BytesEnd::new("DscRcgGlobal")))
+        .map_err(|e| Error::Xml(e.to_string()))?;
+    Ok(())
+}
+
 fn write_referencia<W: std::io::Write>(
     writer: &mut Writer<W>,
     referencia: &Referencia,
+    boleta: bool,
 ) -> Result<(), Error> {
     writer
         .write_event(Event::Start(BytesStart::new("Referencia")))
@@ -3048,14 +3337,16 @@ fn write_referencia<W: std::io::Write>(
 
     write_element(writer, "NroLinRef", &referencia.nro_lin_ref.to_string())?;
     write_element(writer, "TpoDocRef", &referencia.tpo_doc_ref)?;
-    if let Some(ind) = referencia.ind_global {
+    if let Some(ind) = referencia.ind_global.filter(|_| !boleta) {
         write_element(writer, "IndGlobal", &ind.to_string())?;
     }
     write_element(writer, "FolioRef", &referencia.folio_ref)?;
-    if let Some(rut) = &referencia.rut_otr {
-        write_element(writer, "RUTOtr", rut)?;
+    if !boleta {
+        if let Some(rut) = &referencia.rut_otr {
+            write_element(writer, "RUTOtr", rut)?;
+        }
+        write_element(writer, "FchRef", &format_date(&referencia.fch_ref))?;
     }
-    write_element(writer, "FchRef", &format_date(&referencia.fch_ref))?;
     if let Some(cod) = referencia.cod_ref {
         write_element(writer, "CodRef", &cod.to_string())?;
     }

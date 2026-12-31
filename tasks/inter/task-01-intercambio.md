@@ -3,7 +3,7 @@
 | Atributo | Detalle |
 |:--|:--|
 | **ID** | `INTER-01` |
-| **Estado** | ⬜ pendiente |
+| **Estado** | 🟡 programada, sin probar (2026-12-30) |
 | **Depende de** | SIG-01, ENVIO-01 |
 | **Rama** | `dev/inter-01` |
 | **Prioridad** | P1 |
@@ -39,3 +39,22 @@ firma inválida → rechazo con el código correcto; recorrido completo con el s
 AGENTS.md §8. Documentar la API nueva en `.ai-context/public-api.md` y `docs/md/dte-spec.md`.
 
 ## Reporte
+
+- **Estado:** programada en la rama `dev/nube-1230-sin-probar`, **sin compilar ni probar** (pedido del dueño, 2026-12-30: él prueba
+  en local). Ningún comando de AGENTS.md §8 se corrió.
+- **Hecho:** módulo `sii::intercambio` (`EnvioRecibido`, `RespuestaDte`, `EnvioRecibos` y sus códigos), `EnvioDte::con_receptor`,
+  `sii_sim::envio_de_otro_contribuyente` con seis escenarios, y `docs/md/dte-spec.md` §10.
+- **Pruebas escritas:** `crates/sii/tests/intercambio.rs`, `crates/sii-sim/tests/intercambio_tests.rs` y tres fixtures sin firma
+  (`respuesta-recepcion.xml`, `respuesta-resultado.xml`, `envio-recibos.xml`).
+- **Falta validar contra los esquemas oficiales (importante):** la nube no puede bajar los `.xsd` del SII. La estructura sale de los
+  PDF oficiales y los nombres de etiqueta, de lo conocido de esos esquemas. En el Mac, con `schema_ic.zip` y `schema19983.zip` de
+  la página "Formato XML de documentos electrónicos" del SII:
+  `xmllint --noout --schema RespuestaEnvioDTE_v10.xsd <respuesta firmada>` y lo mismo con `EnvioRecibos_v10.xsd`. Los fixtures no
+  llevan firma, así que darán un único error: falta `Signature`. Revisar sobre todo el texto exacto de `Declaracion`.
+- **Decisiones (revertibles):**
+  1. Una firma inválida, un RUT que no corresponde o un DTE repetido son valores, no errores: siempre se puede responder.
+  2. La firma de un DTE se acepta tanto calculada dentro del sobre como fuera de él: hay emisores de las dos formas.
+  3. Solo cuenta la firma que está al lado de lo que firma. Una firma válida en otra parte del archivo no sirve.
+  4. Los textos largos se rechazan en vez de cortarse: un motivo cortado puede decir otra cosa.
+  5. No se valida el certificado del emisor (vigencia, revocación, autorización del SII): es del host.
+- **Hallazgo:** tres fallas de firma y acentos que ya estaban en el SDK. Corregidas en FIX-12 (`tasks/fix/task-12-firma-en-sobre-y-acentos.md`).

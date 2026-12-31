@@ -55,7 +55,7 @@ fn test_fixture_cert_parsing_and_public_key() {
     let cert_pem = include_str!("fixtures/test-cert.txt");
     let cert = X509Certificate::from_pem(cert_pem).expect("parse cert pem");
 
-    assert_ne!(cert.raw_der(), &[]);
+    assert_ne!(cert.raw_der(), &[] as &[u8]);
     let pub_key = cert.public_key().expect("extract public key");
     assert_eq!(pub_key.size(), 256); // 2048-bit RSA key
 }

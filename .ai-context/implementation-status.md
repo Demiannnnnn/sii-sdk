@@ -30,6 +30,8 @@ Qué existe en el código hoy vs. lo que el SDK debe ser. Lo mantiene el orquest
 | Fixtures sin conversión CRLF en Windows (`.gitattributes`) | FIX-11 | ✅ | |
 | Informes técnico, legal, seguridad, integración y pruebas | HDOC-01..04, DOCOPS-01 | ✅ | PDF/DOCX en la release `docs-latest` |
 | Diagramas y `public-api.md` alineados con la API real; sin módulo `folio` en `architecture.md` | DOCS-02 | ✅ | verificado contra `crates/sii/src` |
+| `intercambio` (leer `EnvioDTE`, `RespuestaDTE`, `EnvioRecibos`) y envíos de prueba en `sii-sim` | INTER-01 | 🟡 | en `dev/nube-1230-sin-probar`, sin compilar ni probar; falta validar con los `.xsd` del SII |
+| `xml_doc`: C14N en su lugar, timbre y subida en ISO-8859-1 | FIX-12 | 🟡 | en `dev/nube-1230-sin-probar`; antes, un DTE con acentos no se podía firmar y la firma del sobre no seguía la norma |
 | Certificación real contra maullin | CERT-99 | ⬜ (dueño) | |
 
 ## Contrato del simulador (insumo para SIM-01)

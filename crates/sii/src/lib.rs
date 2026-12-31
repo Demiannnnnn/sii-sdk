@@ -110,6 +110,7 @@
 //! ```
 
 pub mod auth;
+pub mod boleta_api;
 pub mod caf;
 #[cfg(feature = "pkcs12")]
 pub mod cert_loader;
@@ -118,26 +119,38 @@ pub mod codes;
 pub mod dte;
 pub mod envio;
 pub mod error;
+pub mod intercambio;
 pub mod libro;
 pub mod signature;
 pub mod ted;
 pub mod transport;
 pub mod types;
+mod xml_doc;
 
 pub use auth::{RespuestaSemilla, RespuestaToken, Semilla, SolicitudToken, Token, firmar_semilla};
+pub use boleta_api::{BoletaClient, BoletaObservada, EstadoEnvioBoleta, TokenBoleta};
 pub use caf::Caf;
 pub use client::{DetalleEnvio, EstadoEnvio, RechazoUpload, ResultadoUpload, SiiClient, TrackId};
 pub use codes::{Ambiente, TipoDte};
 pub use dte::{
-    BoletaBuilder, BoletaExentaBuilder, CdgItem, Chofer, Detalle, Dte, DteTimbrado, Emisor,
-    Encabezado, FacturaAfectaBuilder, FacturaBuilder, FacturaExentaBuilder, GuiaDespachoBuilder,
-    IdDoc, NotaCreditoBuilder, NotaDebitoBuilder, Receptor, Referencia, Totales, Transporte,
+    BoletaBuilder, BoletaExentaBuilder, CdgItem, Chofer, DescuentoRecargoGlobal, Detalle, Dte,
+    DteTimbrado, Emisor, Encabezado, FacturaAfectaBuilder, FacturaBuilder, FacturaExentaBuilder,
+    GuiaDespachoBuilder, IdDoc, NotaCreditoBuilder, NotaDebitoBuilder, Porcentaje, Receptor,
+    Referencia, TipoMovimiento, Totales, Transporte, ValorDescuentoRecargo,
 };
-pub use envio::{EnvioBoleta, EnvioDte, RUT_RECEPTOR_SII};
+pub use envio::{
+    EnvioBoleta, EnvioDte, MAX_BOLETAS_POR_ENVIO, RUT_RECEPTOR_SII, codificar_iso_8859_1,
+};
 pub use error::{Error, Result};
+pub use intercambio::{
+    CaratulaRespuesta, CodigoRecepcionDte, CodigoRecepcionEnvio, CodigoResultadoDte, DocumentoRef,
+    DteRecibido, EnvioRecibido, EnvioRecibos, EstadoFirma, RecepcionEnvio, Recibo, RespuestaDte,
+    ResultadoDte,
+};
 pub use libro::{
-    CaratulaLibro, DetalleLibro, LibroCompraVenta, PeriodoTributario, TipoEnvio, TipoLibro,
-    TipoOperacion, TotalesPeriodo,
+    CaratulaLibro, CodIvaNoRec, DetalleLibro, FactorProporcionalidad, IvaNoRecuperable,
+    LibroCompraVenta, OtroImpuesto, PeriodoTributario, TipoDocLibro, TipoEnvio, TipoLibro,
+    TipoOperacion, TotalIvaNoRec, TotalOtroImpuesto, TotalUsoComun, TotalesPeriodo,
 };
 pub use signature::{
     Certificate, DigestAlgorithm, SignatureAlgorithm, SignatureOptions, Signer, X509Certificate,

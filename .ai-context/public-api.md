@@ -46,13 +46,24 @@ implementada** (verificada contra `crates/sii/src/lib.rs`); la fuente definitiva
 - `EnvioBoleta` análogo para boletas (39/41); `EnvioDte` rechaza boletas y viceversa (`Error::DteValidation`).
 - `LibroCompraVenta::nuevo(rut_emisor, rut_envia, PeriodoTributario, fch_resol, nro_resol, TipoOperacion)` → `agregar_dte`/`agregar_detalle`/`agregar_totales` → `firmar(clock, signer, cert, options)` — resumen mensual IECV.
 
+## Intercambio (`sii::intercambio`)
+
+- `EnvioRecibido::parse(xml) -> Result<EnvioRecibido, Error>` — sobre de otro emisor, en ISO-8859-1 o UTF-8. `firma()` y
+  `DteRecibido::firma()` devuelven `EstadoFirma::{Valida, Invalida, Ausente}`; una firma mala no es `Err`. `documentos()`, `digest()`,
+  `evaluar(receptor)` y `recepcion(receptor, archivo, cod_envio, clock) -> RecepcionEnvio`.
+- `RespuestaDte::recepcion_envio(CaratulaRespuesta, RecepcionEnvio)` y `RespuestaDte::resultados(CaratulaRespuesta, Vec<ResultadoDte>)` →
+  `firmar(clock, signer, cert, options) -> Result<Vec<u8>, Error>` (ISO-8859-1). `RecepcionEnvio::ilegible` para lo que no se pudo leer;
+  `con_estado`, `con_estado_dte` y `con_glosa` para lo que solo sabe el host.
+- `EnvioRecibos::nuevo(CaratulaRespuesta, Vec<Recibo>)` → `firmar(…)`: firma cada recibo y el conjunto (Ley 19.983).
+- `EnvioDte::con_receptor(Rut)` dirige un sobre a un cliente. `codificar_iso_8859_1(xml)` deja el archivo en la codificación que declara.
+
 ## Auth y cliente (`sii::auth`, `sii::client`, `sii::transport`; red tras feature `http`)
 
 - `Semilla::parse_xml(xml)`, `semilla.firmar(&dyn Signer, &dyn Certificate) -> Result<SolicitudToken, Error>` (o `auth::firmar_semilla`); `Token::parse_xml(xml)`.
 - `SiiClient::<T: Transport>::new(ambiente, transport)` (y `with_rut(Rut)` para la consulta de estado) con:
   - `obtener_token(&dyn Signer, &dyn Certificate) -> Result<Token, Error>` (semilla → firma → token; `obtener_semilla` y `obtener_token_con_solicitud` por separado),
   - `enviar(&EnvioDte, &Token) -> Result<ResultadoUpload, Error>` (también `enviar_boleta(&EnvioBoleta, &Token)` y `enviar_raw(rut_sender, rut_company, xml, &Token)`): exige el sobre firmado (`with_signed_xml`); sin firma → `Err(Error::EnvioSinFirma)` sin petición. `ResultadoUpload::Recibido(TrackId)` | `ResultadoUpload::Rechazado(RechazoUpload { status, glosa })` si `STATUS` ≠ 0 (ADR-04, TASK-FIX-10),
-  - `estado(impl Into<TrackId>, &Token) -> Result<EstadoEnvio, Error>` (y `estado_con_rut(rut, track_id, &Token)`), donde `EstadoEnvio` es `Aceptado(DetalleEnvio)` | `Rechazado(DetalleEnvio)` | `EnProceso(DetalleEnvio)` (ADR-04). La clasificación (`client::classify_estado`): `EPR` con rechazados > 0 → `Rechazado`, con aceptados > 0 → `Aceptado`, sin contadores → `EnProceso`; `REC`, `PRD`, `PDR`, `-11` → `EnProceso`; `SOK`, `CRT`, `FOK`, `0`, `00` → `Aceptado`; `RCT`, `RFR`, `RSC`, `RCH` y otros códigos `R*`/`-*` → `Rechazado`. **No existe `AceptadoConReparos`:** los reparos quedan en `DetalleEnvio.reparos`. El SDK no reintenta: la consulta periódica es del host,
+  - `estado(impl Into<TrackId>, &Token) -> Result<EstadoEnvio, Error>` (y `estado_con_rut(rut, track_id, &Token)`), donde `EstadoEnvio` es `Aceptado(DetalleEnvio)` | `Rechazado(DetalleEnvio)` | `EnProceso(DetalleEnvio)` (ADR-04). La clasificación (`client::classify_estado`): `EPR` con rechazados > 0 → `Rechazado`, con aceptados o reparos > 0 → `Aceptado`, sin contadores → `EnProceso`; `REC`, `PRD`, `PDR` → `EnProceso`; `SOK`, `CRT`, `FOK` (pasos intermedios) y los códigos negativos (error de la consulta) → `EnProceso` (FIX-14); `RCT`, `RFR`, `RSC`, `RCH` y otros códigos `R*` → `Rechazado`. **No existe `AceptadoConReparos`:** los reparos quedan en `DetalleEnvio.reparos`. El SDK no reintenta: la consulta periódica es del host,
   - `DetalleEnvio` — `track_id`, `estado`, `glosa`, `tipo_docto`, `informados`, `aceptados`, `rechazados`, `reparos`, `num_atencion`, `raw_xml`.
 - `trait Transport` (`send(&Request) -> Result<Response, Error>`) — `MemoryTransport` (tests), `HttpTransport` (feature `http`), `SimTransport` (crate `sii-sim`).
 - El SDK no controla la vigencia del token: el host lo renueva cuando el SII lo rechace.

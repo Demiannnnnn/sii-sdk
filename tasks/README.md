@@ -27,7 +27,7 @@ tasks/
 ├── ted/     task-01-timbre-and-pdf417
 ├── sig/     task-01-xmldsig
 ├── envio/   task-01-envio-dte-boleta
-├── libro/   task-01-compra-venta
+├── libro/   task-01-compra-venta · task-02-compras-del-set
 ├── auth/    task-01-semilla-token
 ├── transport/ task-01-transport-client-http
 ├── sim/     task-01-simulator
@@ -52,6 +52,7 @@ tasks/
 | 10 | [TRANSPORT-01](transport/task-01-transport-client-http.md) | `Transport`, `SiiClient`, `HttpTransport` (feature `http`), estado | ENVIO-01, AUTH-01 | P1 | ✅ |
 | 11 | [SIM-01](sim/task-01-simulator.md) | `sii-sim`: simulador de los endpoints del SII | TRANSPORT-01 | P1 | ✅ |
 | 12 | [LIBRO-01](libro/task-01-compra-venta.md) | Libro de compra/venta (IECV) | SIG-01 | P2 | ✅ |
+| 12b | [LIBRO-02](libro/task-02-compras-del-set.md) | Papel, IVA de uso común, no recuperable y retenido en el libro de compras | LIBRO-01 | P0 | 🟡 sin probar |
 | 13 | [CLI-01](cli/task-01-cli.md) | `sii-cli` (bin `sii`): armar, timbrar, firmar, enviar, estado | SIM-01 | P2 | ✅ |
 | 14 | [CERT-LOADER-01](cert/task-01-loader-pkcs12.md) | Cargar certificado/llave desde PKCS#12/PEM (feature `pkcs12`) | SIG-01 | P2 | ✅ |
 | 15 | [DOCS-01](docs/task-01-docs-and-release-prep.md) | README de crates, `docs/md/release.md`, CHANGELOG, preparación crates.io | CLI-01 | P2 | ✅ |
@@ -83,17 +84,21 @@ tasks/
 |:--|:--|:--|:--|
 | [FIX-10](fix/task-10-envio-sin-firma-y-rechazo-upload.md) | `SiiClient::enviar` no debe subir un sobre sin firmar; rechazo del upload como valor de dominio | — | ✅ |
 | [FIX-11](fix/task-11-windows-fixtures-crlf.md) | CI Windows: fixtures XML a CRLF rompen TED y firma | — | ✅ |
-| [DOCS-02](docs/task-02-diagramas-vs-api-real.md) | Alinear `.puml` y `public-api.md` con la API implementada | HDOC-02 | ⬜ |
+| [DOCS-02](docs/task-02-diagramas-vs-api-real.md) | Alinear `.puml` y `public-api.md` con la API implementada | HDOC-02 | 🟡 (dos comandos fallaban por causas ajenas) |
 
 ## QA y seguridad
 
 | ID | Tarea | Depende de | Estado |
 |:--|:--|:--|:--|
-| [QA-01](qa/task-01-cobertura-mutacion.md) | Cobertura de líneas y pruebas de mutación (`workflow_dispatch`) | — | ⬜ |
-| [SEC-01](sec/task-01-auditoria-dependencias.md) | `cargo audit`/`deny`, gitleaks, RUSTSEC-2023-0071 y `SECURITY.md` | — | ⬜ |
+| [QA-01](qa/task-01-cobertura-mutacion.md) | Cobertura de líneas y pruebas de mutación (`workflow_dispatch`) | — | ✅ |
+| [SEC-01](sec/task-01-auditoria-dependencias.md) | `cargo audit`/`deny`, gitleaks, RUSTSEC-2023-0071 y `SECURITY.md` | — | ✅ |
 
 ## Intercambio (para la certificación, 2026-12-26)
 
 | ID | Tarea | Depende de | Estado |
 |:--|:--|:--|:--|
-| [INTER-01](inter/task-01-intercambio.md) | Leer un `EnvioDTE` recibido; `RespuestaDTE` (recepción y resultado) y `EnvioRecibos` | SIG-01, ENVIO-01 | ⬜ |
+| [INTER-01](inter/task-01-intercambio.md) | Leer un `EnvioDTE` recibido; `RespuestaDTE` (recepción y resultado) y `EnvioRecibos` | SIG-01, ENVIO-01 | 🟡 sin probar |
+| [FIX-12](fix/task-12-firma-en-sobre-y-acentos.md) | Firma del sobre según C14N; documentos con acentos (bloqueaba CERT-99) | SIG-01, ENVIO-01, TED-01 | 🟡 sin probar |
+| [FIX-13](fix/task-13-campos-del-formato-oficial.md) | Campos que exige el formato oficial (`TmstFirma`, encabezado de boleta) y descuentos (bloqueaba CERT-99) | DTE-01, TED-01 | 🟡 sin probar |
+| [FIX-14](fix/task-14-estados-intermedios.md) | `SOK`, `CRT` y `FOK` no son aceptación; un error de consulta no es rechazo (bloqueaba CERT-99) | TRANSPORT-01 | 🟡 sin probar |
+| [BOLETA-01](boleta/task-01-envio-rest.md) | Envío de boletas en producción por su servicio REST | FIX-13 | 🟡 escrita, falta confirmar la consulta de estado con el SII |

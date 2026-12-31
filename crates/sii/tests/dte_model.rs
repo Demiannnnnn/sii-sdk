@@ -4,7 +4,10 @@ use quick_xml::events::Event;
 use quick_xml::reader::Reader;
 use quick_xml::writer::Writer;
 use sii::codes::TipoDte;
-use sii::dte::{Chofer, Detalle, Dte, Emisor, Receptor, Transporte};
+use sii::dte::{
+    Chofer, DescuentoRecargoGlobal, Detalle, Dte, Emisor, Encabezado, IdDoc, Porcentaje, Receptor,
+    Referencia, Totales, Transporte, ValorDescuentoRecargo, parse_date,
+};
 use sii::error::Error;
 use sii::types::{Monto, Rut};
 use std::io::Cursor;
@@ -1043,4 +1046,159 @@ fn test_nota_credito_text_correction_zero_amount() {
     let xml = String::from_utf8(dte.to_xml().unwrap()).unwrap();
     assert!(xml.contains("<MntTotal>0</MntTotal>"));
     assert!(xml.contains("<CodRef>2</CodRef>"));
+}
+
+/// A document with the given header and lines, through the constructor a host uses when it already
+/// has the totals.
+fn document(id_doc: IdDoc, totales: Totales, detalles: Vec<Detalle>) -> Result<Dte, Error> {
+    Dte::new(
+        Encabezado::new(id_doc, sample_emisor()?, sample_receptor()?, totales),
+        detalles,
+    )
+}
+
+fn xml_of(dte: &Dte) -> Result<String, Box<dyn std::error::Error>> {
+    Ok(String::from_utf8(dte.to_xml()?)?)
+}
+
+#[test]
+fn discounts_go_in_the_order_of_the_official_format() {
+    let id_doc = IdDoc::new(TipoDte::FacturaAfecta, 7, parse_date("2026-12-30").unwrap());
+    // 10 × 1.000 with 4 %, and 10 % off the taxable lines.
+    let line = Detalle::new(1, "Pañuelo AFECTO", Monto::from_pesos(9_600))
+        .qty(10)
+        .prc(Monto::from_pesos(1_000))
+        .descuento(
+            Some(Porcentaje::from_centesimas(400)),
+            Monto::from_pesos(400),
+        );
+    let dte = document(
+        id_doc,
+        Totales::afecto(Monto::from_pesos(8_640), None).unwrap(),
+        vec![line],
+    )
+    .unwrap()
+    .con_descuentos_globales(vec![
+        DescuentoRecargoGlobal::descuento(
+            1,
+            ValorDescuentoRecargo::Porcentaje(Porcentaje::from_centesimas(1_000)),
+        )
+        .glosa("Descuento global"),
+    ])
+    .unwrap();
+    let xml = xml_of(&dte).unwrap();
+    assert!(xml.contains(
+        "<PrcItem>1000</PrcItem><DescuentoPct>4</DescuentoPct><DescuentoMonto>400</DescuentoMonto><MontoItem>9600</MontoItem></Detalle><DscRcgGlobal><NroLinDR>1</NroLinDR><TpoMov>D</TpoMov><GlosaDR>Descuento global</GlosaDR><TpoValor>%</TpoValor><ValorDR>10</ValorDR></DscRcgGlobal></Documento>"
+    ));
+}
+
+#[test]
+fn a_global_discount_in_pesos_can_apply_to_exempt_lines() {
+    let id_doc = IdDoc::new(TipoDte::FacturaExenta, 7, parse_date("2026-12-30").unwrap());
+    let dte = document(
+        id_doc,
+        Totales::exento(Monto::from_pesos(900)),
+        vec![Detalle::new(1, "Libro", Monto::from_pesos(1_000)).ind_exe(1)],
+    )
+    .unwrap()
+    .con_descuentos_globales(vec![
+        DescuentoRecargoGlobal::descuento(1, ValorDescuentoRecargo::Monto(Monto::from_pesos(100)))
+            .sobre_exentos(),
+    ])
+    .unwrap();
+    assert!(xml_of(&dte).unwrap().contains(
+        "<TpoMov>D</TpoMov><TpoValor>$</TpoValor><ValorDR>100</ValorDR><IndExeDR>1</IndExeDR>"
+    ));
+}
+
+#[test]
+fn invalid_discounts_are_refused() {
+    let base = || {
+        document(
+            IdDoc::new(TipoDte::FacturaAfecta, 7, parse_date("2026-12-30").unwrap()),
+            Totales::afecto(Monto::from_pesos(100), None).unwrap(),
+            vec![Detalle::new(1, "Item", Monto::from_pesos(100))],
+        )
+        .unwrap()
+    };
+    let pct = |c| ValorDescuentoRecargo::Porcentaje(Porcentaje::from_centesimas(c));
+    let wrong = [
+        vec![DescuentoRecargoGlobal::descuento(2, pct(100))],
+        vec![DescuentoRecargoGlobal::descuento(1, pct(0))],
+        vec![DescuentoRecargoGlobal::recargo(1, pct(10_001))],
+        vec![DescuentoRecargoGlobal::descuento(
+            1,
+            ValorDescuentoRecargo::Monto(Monto::ZERO),
+        )],
+        (1..=21)
+            .map(|n| DescuentoRecargoGlobal::descuento(n, pct(100)))
+            .collect(),
+    ];
+    for descuentos in wrong {
+        assert!(matches!(
+            base().con_descuentos_globales(descuentos),
+            Err(Error::DteValidation(_))
+        ));
+    }
+    let line = Detalle::new(1, "Item", Monto::from_pesos(100)).descuento(
+        Some(Porcentaje::from_centesimas(20_000)),
+        Monto::from_pesos(1),
+    );
+    assert!(
+        document(
+            IdDoc::new(TipoDte::FacturaAfecta, 7, parse_date("2026-12-30").unwrap()),
+            Totales::afecto(Monto::from_pesos(100), None).unwrap(),
+            vec![line],
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn percentages_have_no_trailing_zeros() {
+    for (centesimas, text) in [(400, "4"), (1_250, "12.5"), (1_225, "12.25"), (5, "0.05")] {
+        assert_eq!(Porcentaje::from_centesimas(centesimas).to_string(), text);
+    }
+}
+
+#[test]
+fn a_note_takes_a_complementary_reference_without_code() {
+    let date = parse_date("2026-12-30").unwrap();
+    let build = |referencias| {
+        Dte::with_referencias(
+            Encabezado::new(
+                IdDoc::new(TipoDte::NotaCredito, 7, date),
+                sample_emisor().unwrap(),
+                sample_receptor().unwrap(),
+                Totales::afecto(Monto::from_pesos(100), None).unwrap(),
+            ),
+            vec![Detalle::new(1, "Item", Monto::from_pesos(100))],
+            referencias,
+        )
+    };
+    let set = || Referencia::new(1, "SET", "1", date).razon_ref("CASO 1062-5");
+    let original = Referencia::with_reason(2, "33", "1", date, 2, "CORRIGE GIRO DEL RECEPTOR");
+    let xml = xml_of(&build(vec![set(), original]).unwrap()).unwrap();
+    assert!(xml.contains("<TpoDocRef>SET</TpoDocRef>"));
+    assert!(xml.contains("<RazonRef>CASO 1062-5</RazonRef>"));
+    // On its own it does not say what the note corrects.
+    assert!(build(vec![set()]).is_err());
+}
+
+#[test]
+fn payment_terms_follow_the_official_order() {
+    let date = parse_date("2026-12-30").unwrap();
+    let id_doc = IdDoc::new(TipoDte::FacturaAfecta, 7, date)
+        .fch_venc(date)
+        .term_pago_cdg(1)
+        .fma_pago(2);
+    let doc = document(
+        id_doc,
+        Totales::afecto(Monto::from_pesos(100), None).unwrap(),
+        vec![Detalle::new(1, "Item", Monto::from_pesos(100))],
+    )
+    .unwrap();
+    assert!(xml_of(&doc).unwrap().contains(
+        "<FmaPago>2</FmaPago><TermPagoCdg>1</TermPagoCdg><FchVenc>2026-12-30</FchVenc></IdDoc>"
+    ));
 }

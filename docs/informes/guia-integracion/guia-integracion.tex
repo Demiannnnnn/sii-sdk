@@ -204,7 +204,8 @@ Notas:
   \item El estado \texttt{EnProceso} es normal justo después de subir: consultar de nuevo más tarde con el mismo
         \emph{track ID}.
   \item Las boletas usan \texttt{EnvioBoleta} y \texttt{SiiClient::enviar\_boleta}; los libros,
-        \texttt{LibroCompraVenta} (\texttt{agregar\_dte}, \texttt{to\_xml}, \texttt{firmar}).
+        \texttt{LibroCompraVenta} (\texttt{agregar\_dte}, \texttt{to\_xml}, \texttt{firmar}). Las compras en papel se
+        agregan con \texttt{TipoDocLibro}, y las que tienen IVA de uso común piden el factor del período.
 \end{itemize}
 
 % =====================================================================

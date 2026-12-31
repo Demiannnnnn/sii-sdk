@@ -411,6 +411,10 @@ pub(crate) struct LibroBuildArgs {
     #[arg(long, default_value = "total")]
     pub(crate) tipo_envio: String,
 
+    /// Folio de notificación (obligatorio si el libro es `especial`).
+    #[arg(long)]
+    pub(crate) folio_notificacion: Option<u64>,
+
     /// Archivos DTE XML para agregar automáticamente al libro.
     #[arg(long)]
     pub(crate) dte: Vec<PathBuf>,

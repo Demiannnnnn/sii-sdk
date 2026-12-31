@@ -12,6 +12,7 @@ use crate::dte::format_date;
 use crate::error::Error;
 use crate::signature::{Certificate, SignatureOptions, Signer, sign_targeting_before};
 use crate::types::{Clock, Rut, format_timestamp};
+use crate::xml_doc::to_declared_encoding;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -52,6 +53,8 @@ pub struct EnvioDte {
     nro_resol: u32,
     documentos: Vec<EnvelopeDoc>,
     signed_xml: Option<Vec<u8>>,
+    /// Receiver of the envelope; the SII when it is not set.
+    rut_receptor: Option<Rut>,
 }
 
 /// Builder for an `EnvioBOLETA` envelope (boletas, types 39 and 41).
@@ -62,6 +65,21 @@ pub struct EnvioBoleta {
     nro_resol: u32,
     documentos: Vec<EnvelopeDoc>,
     signed_xml: Option<Vec<u8>>,
+    /// Receiver of the envelope; the SII when it is not set.
+    rut_receptor: Option<Rut>,
+}
+
+/// Most boletas the SII receives in one envelope (*Instructivo Técnico Boleta Electrónica*).
+pub const MAX_BOLETAS_POR_ENVIO: usize = 500;
+
+/// Converts a document that declares ISO-8859-1 to that encoding.
+///
+/// The crate builds and signs documents in UTF-8. [`crate::SiiClient`] converts them when uploading;
+/// use this function before writing one to a file or sending it to a customer. Signatures stay valid,
+/// and a document already converted, or that declares another encoding, comes back unchanged.
+#[must_use]
+pub fn codificar_iso_8859_1(xml: &[u8]) -> Vec<u8> {
+    to_declared_encoding(xml).into_owned()
 }
 
 /// Strips a leading `<?xml ... ?>` declaration and surrounding whitespace from a DTE.
@@ -91,6 +109,7 @@ fn strip_xml_declaration(xml: &[u8]) -> Result<Vec<u8>, Error> {
 struct EnvelopeMeta<'a> {
     rut_emisor: &'a Rut,
     rut_envia: &'a Rut,
+    rut_receptor: Option<Rut>,
     fch_resol: time::Date,
     nro_resol: u32,
     tmst_firma: &'a str,
@@ -132,12 +151,14 @@ fn build_envelope(
     // All writes to a String are infallible.
     let _ = write!(
         out,
-        "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><{root} xmlns=\"http://www.sii.cl/SiiDte\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"http://www.sii.cl/SiiDte {schema}\" version=\"1.0\"><SetDTE ID=\"{SET_DTE_ID}\"><Caratula version=\"1.0\"><RutEmisor>{emisor}</RutEmisor><RutEnvia>{envia}</RutEnvia><RutReceptor>{sii}</RutReceptor><FchResol>{resol}</FchResol><NroResol>{nro}</NroResol><TmstFirmaEnv>{tmst}</TmstFirmaEnv>",
+        "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><{root} xmlns=\"http://www.sii.cl/SiiDte\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"http://www.sii.cl/SiiDte {schema}\" version=\"1.0\"><SetDTE ID=\"{SET_DTE_ID}\"><Caratula version=\"1.0\"><RutEmisor>{emisor}</RutEmisor><RutEnvia>{envia}</RutEnvia><RutReceptor>{receptor}</RutReceptor><FchResol>{resol}</FchResol><NroResol>{nro}</NroResol><TmstFirmaEnv>{tmst}</TmstFirmaEnv>",
         root = kind.root,
         schema = kind.schema,
         emisor = meta.rut_emisor,
         envia = meta.rut_envia,
-        sii = RUT_RECEPTOR_SII,
+        receptor = meta
+            .rut_receptor
+            .map_or_else(|| RUT_RECEPTOR_SII.to_string(), |rut| rut.to_string()),
         resol = format_date(&meta.fch_resol),
         nro = meta.nro_resol,
         tmst = meta.tmst_firma,
@@ -154,7 +175,7 @@ fn build_envelope(
 }
 
 macro_rules! envelope_impl {
-    ($ty:ident, $root:literal, $schema:literal, $accepts:ident, $reject_msg:literal) => {
+    ($ty:ident, $root:literal, $schema:literal, $accepts:ident, $reject_msg:literal, $max:expr) => {
         impl $ty {
             /// Creates a new envelope builder.
             ///
@@ -174,7 +195,18 @@ macro_rules! envelope_impl {
                     nro_resol,
                     documentos: Vec::new(),
                     signed_xml: None,
+                    rut_receptor: None,
                 }
+            }
+
+            /// Addresses the envelope to another taxpayer instead of the SII.
+            ///
+            /// The issuer sends the same documents to the SII and to the customer, each envelope
+            /// with its own `RutReceptor` (interchange, INTER-01).
+            #[must_use]
+            pub const fn con_receptor(mut self, rut_receptor: Rut) -> Self {
+                self.rut_receptor = Some(rut_receptor);
+                self
             }
 
             /// Returns the issuer RUT (`RutEmisor`).
@@ -215,10 +247,17 @@ macro_rules! envelope_impl {
             /// # Errors
             ///
             /// Returns [`Error::DteValidation`] if `tipo` does not belong in this envelope
-            /// kind or the XML does not start with `<DTE>`.
+            /// kind, the envelope is full (see [`MAX_BOLETAS_POR_ENVIO`]) or the XML does not
+            /// start with `<DTE>`.
             pub fn agregar(&mut self, tipo: TipoDte, signed_dte_xml: &[u8]) -> Result<(), Error> {
                 if !tipo.$accepts() {
                     return Err(Error::DteValidation($reject_msg.into()));
+                }
+                let max: Option<usize> = $max;
+                if max.is_some_and(|max| self.documentos.len() >= max) {
+                    return Err(Error::DteValidation(
+                        "the envelope already holds the most documents the SII receives".into(),
+                    ));
                 }
                 let xml = strip_xml_declaration(signed_dte_xml)?;
                 self.documentos.push(EnvelopeDoc { tipo, xml });
@@ -252,6 +291,7 @@ macro_rules! envelope_impl {
                     &EnvelopeMeta {
                         rut_emisor: &self.rut_emisor,
                         rut_envia: &self.rut_envia,
+                        rut_receptor: self.rut_receptor,
                         fch_resol: self.fch_resol,
                         nro_resol: self.nro_resol,
                         tmst_firma: &tmst,
@@ -292,12 +332,14 @@ envelope_impl!(
     "EnvioDTE",
     "EnvioDTE_v10.xsd",
     is_envio_dte,
-    "boletas (39/41) must be sent in an EnvioBOLETA, not EnvioDTE"
+    "boletas (39/41) must be sent in an EnvioBOLETA, not EnvioDTE",
+    None
 );
 envelope_impl!(
     EnvioBoleta,
     "EnvioBOLETA",
     "EnvioBOLETA_v11.xsd",
     is_envio_boleta,
-    "only boletas (39/41) may be sent in an EnvioBOLETA"
+    "only boletas (39/41) may be sent in an EnvioBOLETA",
+    Some(MAX_BOLETAS_POR_ENVIO)
 );

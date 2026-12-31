@@ -19,8 +19,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Error::EnvioSinFirma` without sending any request.
 - `sii` CLI: `envio enviar` reports an SII upload rejection with its `STATUS` and glosa.
 
+- `Detalle`, `IdDoc` and `Dte` have new public fields (discounts, `ind_mnt_neto`, `descuentos_globales`); code that builds them
+  field by field must add them (TASK-FIX-13).
+- Ledger documents and totals have a `TipoDocLibro` instead of a `TipoDte`, and new public fields. An `ESPECIAL` ledger requires its
+  notification folio, and boletas and dispatch guides are refused as detail rows (TASK-LIBRO-02).
+- Boletas (39, 41) follow their own official format: `RznSocEmisor`, `GiroEmisor`, `IndServicio`, and no `Acteco` nor `TasaIVA`
+  (TASK-FIX-13).
+
+### Fixed
+
+- An envelope is accepted only when the SII finishes with it (`EPR`): `SOK`, `CRT` and `FOK` are steps on the way, a negative code is
+  a failed query and not a rejection, and documents with repairs count as valid (TASK-FIX-14).
+- A stamped document carries `TmstFirma`, mandatory in every DTE; `FmaPago` goes before `FchVenc` (TASK-FIX-13).
+- A credit or debit note accepts complementary references without `CodRef`, such as `SET` (TASK-FIX-13).
+- Documents with accents can be stamped and signed: the stamp is inserted in the encoding of the document, and the final file
+  carries the exact bytes that were signed (TASK-FIX-12).
+- Envelope and ledger signatures follow inclusive Canonical XML 1.0 in place: they cover the inherited namespaces and the
+  signatures of the inner documents. `sign_dte` declares the namespaces of the envelope on `<DTE>` (TASK-FIX-12).
+- `SiiClient` uploads the XML in the encoding it declares (TASK-FIX-12).
+- `verify` and `verify_by_reference` read ISO-8859-1 documents and reject a repeated `ID`.
+
 ### Added
 
+- `sii::BoletaClient`: seed, token, upload and status of boletas through the SII service of their own, with the type `TokenBoleta`
+  so that it is never mixed with the token of invoices, and the errors of each boleta. An `EnvioBoleta` holds 500 boletas at most.
+  `sii-sim` simulates the service. The JSON of the status query is still to be confirmed against the SII (TASK-BOLETA-01).
+- Purchase ledgers with paper documents, non-recoverable IVA, shared-use IVA with its proportionality factor, and withheld taxes
+  (TASK-LIBRO-02).
+- Line discounts (`Detalle::descuento`) and global discounts and surcharges (`Dte::con_descuentos_globales`) (TASK-FIX-13).
+- `sii::intercambio`: read an `EnvioDTE` from another issuer and answer with `RespuestaDTE` and `EnvioRecibos` (TASK-INTER-01).
+- `EnvioDte::con_receptor`, `EnvioBoleta::con_receptor`, and `codificar_iso_8859_1`.
+- `sii_sim::envio_de_otro_contribuyente`: test envelopes from another taxpayer.
 - `sii::client::{ResultadoUpload, RechazoUpload}` (re-exported at the crate root) and `Error::EnvioSinFirma`.
 
 ## [0.1.0] - 2026-11-22
