@@ -29,7 +29,8 @@ const XMLDSIG_NAMESPACE: &str = "http://www.w3.org/2000/09/xmldsig#";
 
 /// Namespaces the root of an `EnvioDTE` declares, and that a `<DTE>` must declare too: its signature
 /// then stays valid both inside the envelope and once extracted from it.
-const DTE_NAMESPACES: &str = " xmlns=\"http://www.sii.cl/SiiDte\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"";
+const DTE_NAMESPACES: &str =
+    " xmlns=\"http://www.sii.cl/SiiDte\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"";
 
 /// Trait for signing data using a private key (ADR-02, SIG-01).
 ///
@@ -797,11 +798,8 @@ pub fn sign_enveloped(
         options.digest_algorithm.uri()
     );
 
-    let canonical_signed_info = canonicalize_node(
-        signed_info_xml.as_bytes(),
-        None,
-        Some(XMLDSIG_NAMESPACE),
-    )?;
+    let canonical_signed_info =
+        canonicalize_node(signed_info_xml.as_bytes(), None, Some(XMLDSIG_NAMESPACE))?;
 
     let sig_bytes = signer.sign(&canonical_signed_info)?;
     let sig_b64 = BASE64_STANDARD.encode(&sig_bytes);
@@ -1052,8 +1050,7 @@ fn verify_element(
     let digest_matches = [&target.inherited, &target.from_parent]
         .into_iter()
         .any(|scope| {
-            let canonical =
-                xml_doc::canonicalize(target.element, scope, Some(signature.element));
+            let canonical = xml_doc::canonicalize(target.element, scope, Some(signature.element));
             sig_info.digest_algorithm.digest(&canonical) == sig_info.expected_digest
         });
     let Some(signed_info) = signature.element.child("SignedInfo") else {

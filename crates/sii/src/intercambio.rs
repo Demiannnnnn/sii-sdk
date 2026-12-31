@@ -777,7 +777,7 @@ impl RespuestaDte {
         options: SignatureOptions,
     ) -> Result<Vec<u8>, Error> {
         let xml = self.build(clock)?;
-        let signed = sign_targeting_before(
+        let output = sign_targeting_before(
             xml.as_bytes(),
             RESULTADO_ID,
             "</RespuestaDTE>",
@@ -785,7 +785,7 @@ impl RespuestaDte {
             cert,
             options,
         )?;
-        to_iso_8859_1(&signed)
+        to_iso_8859_1(&output)
     }
 
     /// Builds the answer without signing it, in ISO-8859-1.
@@ -962,13 +962,13 @@ impl EnvioRecibos {
                 return Err(Error::DteValidation(format!("receipt {id} is repeated")));
             }
             let xml = build_recibo(recibo, &id, &timestamp)?;
-            let signed =
+            let recibo_xml =
                 sign_targeting_before(xml.as_bytes(), &id, "</Recibo>", signer, cert, options)?;
-            out.push_str(std::str::from_utf8(&signed).map_err(|e| Error::Xml(e.to_string()))?);
+            out.push_str(std::str::from_utf8(&recibo_xml).map_err(|e| Error::Xml(e.to_string()))?);
             ids.push(id);
         }
         out.push_str("</SetRecibos></EnvioRecibos>");
-        let signed = sign_targeting_before(
+        let envelope = sign_targeting_before(
             out.as_bytes(),
             SET_RECIBOS_ID,
             "</EnvioRecibos>",
@@ -976,7 +976,7 @@ impl EnvioRecibos {
             cert,
             options,
         )?;
-        to_iso_8859_1(&signed)
+        to_iso_8859_1(&envelope)
     }
 }
 

@@ -45,7 +45,7 @@ fn envelope_digest_covers_inherited_namespaces_and_inner_signatures() -> TestRes
     let xml = format!(
         "<EnvioDTE xmlns=\"http://www.sii.cl/SiiDte\" xmlns:xsi=\"urn:xsi\" version=\"1.0\"><SetDTE ID=\"SetDoc\"><DTE xmlns=\"http://www.sii.cl/SiiDte\"><Documento ID=\"F1\"/>{inner}</DTE></SetDTE></EnvioDTE>"
     );
-    let signed = String::from_utf8(sign_targeting_before(
+    let xml_signed = String::from_utf8(sign_targeting_before(
         xml.as_bytes(),
         "SetDoc",
         "</EnvioDTE>",
@@ -59,26 +59,28 @@ fn envelope_digest_covers_inherited_namespaces_and_inner_signatures() -> TestRes
         "<SetDTE xmlns=\"http://www.sii.cl/SiiDte\" xmlns:xsi=\"urn:xsi\" ID=\"SetDoc\"><DTE><Documento ID=\"F1\"></Documento>{inner}</DTE></SetDTE>"
     );
     assert_eq!(
-        envelope_digest(&signed)?,
+        envelope_digest(&xml_signed)?,
         BASE64.encode(Sha1::digest(canonical.as_bytes()))
     );
-    assert!(verify_by_reference(signed.as_bytes(), "SetDoc")?);
+    assert!(verify_by_reference(xml_signed.as_bytes(), "SetDoc")?);
     Ok(())
 }
 
 #[test]
 fn signed_dte_declares_its_namespaces_and_verifies_inside_and_outside() -> TestResult {
     let (signer, cert) = identity()?;
-    let signed = String::from_utf8(sign_dte(
+    let xml_signed = String::from_utf8(sign_dte(
         include_bytes!("fixtures/dte-33.xml"),
         &signer,
         &cert,
     )?)?;
-    assert!(signed.contains(
+    assert!(xml_signed.contains(
         "<DTE xmlns=\"http://www.sii.cl/SiiDte\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" version=\"1.0\">"
     ));
-    assert!(verify(signed.as_bytes())?);
-    let dte = signed.get(signed.find("<DTE").ok_or("dte")?..).ok_or("dte")?;
+    assert!(verify(xml_signed.as_bytes())?);
+    let dte = xml_signed
+        .get(xml_signed.find("<DTE").ok_or("dte")?..)
+        .ok_or("dte")?;
     let envelope = format!(
         "<EnvioDTE xmlns=\"http://www.sii.cl/SiiDte\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><SetDTE ID=\"SetDoc\">{dte}</SetDTE></EnvioDTE>"
     );
@@ -90,8 +92,12 @@ fn signed_dte_declares_its_namespaces_and_verifies_inside_and_outside() -> TestR
 fn a_repeated_id_is_never_accepted() -> TestResult {
     let (signer, cert) = identity()?;
     let xml = "<DTE version=\"1.0\"><Documento ID=\"F1\"><A/></Documento></DTE>";
-    let signed = String::from_utf8(sign_dte(xml.as_bytes(), &signer, &cert)?)?;
-    let wrapped = signed.replacen("<Documento ID=\"F1\">", "<X ID=\"F1\"/><Documento ID=\"F1\">", 1);
+    let xml_signed = String::from_utf8(sign_dte(xml.as_bytes(), &signer, &cert)?)?;
+    let wrapped = xml_signed.replacen(
+        "<Documento ID=\"F1\">",
+        "<X ID=\"F1\"/><Documento ID=\"F1\">",
+        1,
+    );
     assert!(!verify(wrapped.as_bytes())?);
     Ok(())
 }
@@ -147,12 +153,16 @@ fn documents_with_accents_can_be_stamped_and_signed() -> TestResult {
     let clock = ManualClock::new(parse_timestamp("2026-12-21T10:00:00")?);
     let stamped = dte.timbrar(&caf, folio, &clock)?;
     let (signer, cert) = identity()?;
-    let signed = sign_dte(&stamped.to_xml()?, &signer, &cert)?;
-    assert!(verify(&signed)?);
+    let dte_xml = sign_dte(&stamped.to_xml()?, &signer, &cert)?;
+    assert!(verify(&dte_xml)?);
 
-    let mut envio =
-        sii::EnvioDte::nuevo(*caf.emisor_rut(), *caf.emisor_rut(), sii::dte::parse_date("2026-01-15")?, 0);
-    envio.agregar(TipoDte::FacturaAfecta, &signed)?;
+    let mut envio = sii::EnvioDte::nuevo(
+        *caf.emisor_rut(),
+        *caf.emisor_rut(),
+        sii::dte::parse_date("2026-01-15")?,
+        0,
+    );
+    envio.agregar(TipoDte::FacturaAfecta, &dte_xml)?;
     let xml = envio.firmar(&clock, &signer, &cert, SignatureOptions::default())?;
     let sent = sii::codificar_iso_8859_1(&xml);
     // The stamp reaches the receiver with the same bytes that were signed.

@@ -962,7 +962,18 @@ mod tests {
         // Passing the schema, the cover or the signature says nothing about the documents, and a negative
         // code is an error of the query (FIX-14).
         for codigo in [
-            "REC", "PRD", "PDR", "SOK", "CRT", "FOK", "-1", "-3", "-11", "-14", "EN PROCESO", "rec",
+            "REC",
+            "PRD",
+            "PDR",
+            "SOK",
+            "CRT",
+            "FOK",
+            "-1",
+            "-3",
+            "-11",
+            "-14",
+            "EN PROCESO",
+            "rec",
         ] {
             assert_eq!(clase(codigo, None, None), Clase::EnProceso, "{codigo}");
             // Partial counters while the SII is still working never finish the envelope.
@@ -989,10 +1000,8 @@ mod tests {
 
     #[test]
     fn test_classify_epr_with_only_repairs_is_accepted() {
-        let xml = estado_xml("EPR", Some(0), Some(0)).replace(
-            "</RECHAZADOS>",
-            "</RECHAZADOS><REPAROS>1</REPAROS>",
-        );
+        let xml = estado_xml("EPR", Some(0), Some(0))
+            .replace("</RECHAZADOS>", "</RECHAZADOS><REPAROS>1</REPAROS>");
         let estado = parse_estado_response(xml.as_bytes()).expect("valid");
         assert!(estado.is_aceptado());
         assert_eq!(estado.detalle().reparos, Some(1));
@@ -1000,15 +1009,7 @@ mod tests {
 
     #[test]
     fn test_classify_rechazado_codes() {
-        for codigo in [
-            "RCT",
-            "RFR",
-            "RSC",
-            "RCH",
-            "RXX",
-            "rct",
-            "ENVIO RECHAZADO",
-        ] {
+        for codigo in ["RCT", "RFR", "RSC", "RCH", "RXX", "rct", "ENVIO RECHAZADO"] {
             assert_eq!(clase(codigo, None, None), Clase::Rechazado, "{codigo}");
             // An accepted count never turns an explicit rejection into acceptance.
             assert_eq!(

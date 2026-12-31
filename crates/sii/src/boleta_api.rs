@@ -15,8 +15,8 @@
 
 use crate::auth::{Semilla, SolicitudToken, Token};
 use crate::client::{
-    DetalleEnvio, EstadoEnvio, RechazoUpload, ResultadoUpload, TrackId, build_multipart_upload_body,
-    classify_estado, has_root_signature,
+    DetalleEnvio, EstadoEnvio, RechazoUpload, ResultadoUpload, TrackId,
+    build_multipart_upload_body, classify_estado, has_root_signature,
 };
 use crate::codes::Ambiente;
 use crate::envio::EnvioBoleta;

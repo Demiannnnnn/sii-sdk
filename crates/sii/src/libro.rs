@@ -119,8 +119,8 @@ impl fmt::Display for TipoEnvio {
 
 /// Document types the ledger format accepts in a detail row (`formato_iecv.pdf` §4.1 and §4.2).
 const CODIGOS_LIBRO: [u16; 28] = [
-    29, 30, 32, 33, 34, 40, 43, 45, 46, 55, 56, 60, 61, 101, 102, 103, 104, 106, 108, 109, 110, 111,
-    112, 901, 902, 903, 911, 914,
+    29, 30, 32, 33, 34, 40, 43, 45, 46, 55, 56, 60, 61, 101, 102, 103, 104, 106, 108, 109, 110,
+    111, 112, 901, 902, 903, 911, 914,
 ];
 
 /// Document types that only exist in the summary: the month's boletas and tickets.
@@ -806,7 +806,11 @@ impl DetalleLibro {
     fn validar(&self) -> Result<(), Error> {
         let problem = if !CODIGOS_LIBRO.contains(&self.tipo_doc.code()) {
             Some("its type has no detail in a ledger")
-        } else if self.rzn_soc.as_ref().is_some_and(|r| r.chars().count() > MAX_RZN_SOC) {
+        } else if self
+            .rzn_soc
+            .as_ref()
+            .is_some_and(|r| r.chars().count() > MAX_RZN_SOC)
+        {
             Some("the name has more than 50 characters")
         } else if self.iva_no_rec.len() > 5 {
             Some("more than 5 kinds of non-recoverable IVA")
@@ -1088,10 +1092,7 @@ impl TotalesAccumulator {
         Ok(())
     }
 
-    fn into_totales(
-        self,
-        factor: Option<FactorProporcionalidad>,
-    ) -> Result<TotalesPeriodo, Error> {
+    fn into_totales(self, factor: Option<FactorProporcionalidad>) -> Result<TotalesPeriodo, Error> {
         let tot_iva_uso_comun = match (self.iva_uso_comun, factor) {
             (None, _) => None,
             (Some(_), None) => {

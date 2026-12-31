@@ -13,8 +13,8 @@ const ENVIO: &[u8] = b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><EnvioBOLE
 const UPLOAD_CERT: &str = "https://pangal.sii.cl/recursos/v1/boleta.electronica.envio";
 const TRACK_ID: &str = "123456789012345";
 
-fn emisor() -> Rut {
-    Rut::parse("76.086.428-5").expect("rut")
+fn emisor() -> Result<Rut, Error> {
+    Rut::parse("76.086.428-5")
 }
 
 fn token() -> TokenBoleta {
@@ -25,29 +25,31 @@ fn json(status: u16, body: &str) -> Response {
     Response::new(status, body.as_bytes().to_vec()).with_header("Content-Type", "application/json")
 }
 
-fn envio(signed: bool) -> EnvioBoleta {
-    let date = sii::dte::parse_date("2026-01-15").expect("date");
-    let envio = EnvioBoleta::nuevo(emisor(), emisor(), date, 0);
+fn envio(signed: bool) -> Result<EnvioBoleta, Error> {
+    let date = sii::dte::parse_date("2026-01-15")?;
+    let envio = EnvioBoleta::nuevo(emisor()?, emisor()?, date, 0);
     if signed {
-        envio.with_signed_xml(ENVIO.to_vec())
+        Ok(envio.with_signed_xml(ENVIO.to_vec()))
     } else {
-        envio
+        Ok(envio)
     }
 }
 
 fn upload(response: Response) -> sii::Result<ResultadoUpload> {
     let transport = MemoryTransport::new();
     transport.register_exact(UPLOAD_CERT, response);
-    BoletaClient::new(Ambiente::Certificacion, &transport).enviar(&envio(true), &token())
+    BoletaClient::new(Ambiente::Certificacion, &transport).enviar(&envio(true)?, &token())
 }
 
 fn estado(body: &str) -> sii::Result<sii::EstadoEnvioBoleta> {
     let transport = MemoryTransport::new();
     transport.register_exact(
-        format!("https://apicert.sii.cl/recursos/v1/boleta.electronica.envio/76086428-5-{TRACK_ID}"),
+        format!(
+            "https://apicert.sii.cl/recursos/v1/boleta.electronica.envio/76086428-5-{TRACK_ID}"
+        ),
         json(200, body),
     );
-    BoletaClient::new(Ambiente::Certificacion, &transport).estado(emisor(), TRACK_ID, &token())
+    BoletaClient::new(Ambiente::Certificacion, &transport).estado(emisor()?, TRACK_ID, &token())
 }
 
 #[test]
@@ -61,16 +63,28 @@ fn uploads_to_the_boleta_server_with_its_own_token() -> TestResult {
         ),
     );
     let client = BoletaClient::new(Ambiente::Certificacion, &transport);
-    let resultado = client.enviar(&envio(true), &token())?;
-    assert_eq!(resultado.track_id().map(sii::TrackId::as_str), Some(TRACK_ID));
+    let resultado = client.enviar(&envio(true)?, &token())?;
+    assert_eq!(
+        resultado.track_id().map(sii::TrackId::as_str),
+        Some(TRACK_ID)
+    );
 
     let requests = transport.requests();
     let request = &requests[0];
     assert_eq!(request.method, Method::Post);
     assert_eq!(request.header("Cookie"), Some("TOKEN=BOLETA_TOKEN"));
     let body = String::from_utf8_lossy(&request.body);
-    for field in ["rutSender", "dvSender", "rutCompany", "dvCompany", "archivo"] {
-        assert!(body.contains(&format!("name=\"{field}\"")), "missing {field}");
+    for field in [
+        "rutSender",
+        "dvSender",
+        "rutCompany",
+        "dvCompany",
+        "archivo",
+    ] {
+        assert!(
+            body.contains(&format!("name=\"{field}\"")),
+            "missing {field}"
+        );
     }
     Ok(())
 }
@@ -87,31 +101,55 @@ fn production_uses_its_own_servers() -> TestResult {
         json(200, r#"{"trackid":"1014","estado":"REC"}"#),
     );
     let client = BoletaClient::new(Ambiente::Produccion, &transport);
-    assert!(client.enviar(&envio(true), &token())?.track_id().is_some());
-    assert!(client.estado(emisor(), "1014", &token())?.estado.is_en_proceso());
+    assert!(client.enviar(&envio(true)?, &token())?.track_id().is_some());
+    assert!(
+        client
+            .estado(emisor()?, "1014", &token())?
+            .estado
+            .is_en_proceso()
+    );
     Ok(())
 }
 
 #[test]
-fn an_unsigned_envelope_is_never_sent() {
+fn an_unsigned_envelope_is_never_sent() -> TestResult {
     let transport = MemoryTransport::new();
     let client = BoletaClient::new(Ambiente::Certificacion, &transport);
-    assert!(matches!(client.enviar(&envio(false), &token()), Err(Error::EnvioSinFirma)));
-    assert!(transport.requests().is_empty());
+    assert!(matches!(
+        client.enviar(&envio(false)?, &token()),
+        Err(Error::EnvioSinFirma)
+    ));
+    assert_eq!(transport.requests(), [] as [sii::Request; 0]);
+    Ok(())
 }
 
 #[test]
 fn reads_each_answer_of_the_upload() -> TestResult {
-    let rejected = upload(json(400, r#"{"estado":"RSC","descripcion":"Error de esquema"}"#))?;
+    let rejected = upload(json(
+        400,
+        r#"{"estado":"RSC","descripcion":"Error de esquema"}"#,
+    ))?;
     let rechazo = rejected.rechazo().ok_or("must be a rejection")?;
-    assert_eq!((rechazo.status.as_str(), rechazo.glosa.as_str()), ("RSC", "Error de esquema"));
+    assert_eq!(
+        (rechazo.status.as_str(), rechazo.glosa.as_str()),
+        ("RSC", "Error de esquema")
+    );
 
     let plain = upload(Response::new(400, b"archivo no valido".to_vec()))?;
-    assert_eq!(plain.rechazo().map(|r| r.glosa.as_str()), Some("archivo no valido"));
+    assert_eq!(
+        plain.rechazo().map(|r| r.glosa.as_str()),
+        Some("archivo no valido")
+    );
 
-    assert!(matches!(upload(json(401, "NO ESTA AUTENTICADO")), Err(Error::Auth(_))));
+    assert!(matches!(
+        upload(json(401, "NO ESTA AUTENTICADO")),
+        Err(Error::Auth(_))
+    ));
     assert!(matches!(upload(json(503, "")), Err(Error::Transport(_))));
-    assert!(matches!(upload(json(200, "<html>")), Err(Error::Transport(_))));
+    assert!(matches!(
+        upload(json(200, "<html>")),
+        Err(Error::Transport(_))
+    ));
     // Without a Track ID nor a state nobody knows whether it was received: never a rejection.
     assert!(matches!(upload(json(200, "{}")), Err(Error::Transport(_))));
     Ok(())
@@ -127,7 +165,12 @@ fn adds_the_counters_of_every_type_and_accepts_only_a_finished_envelope() -> Tes
     assert!(status.estado.is_aceptado());
     let detalle = status.estado.detalle();
     assert_eq!(
-        (detalle.informados, detalle.aceptados, detalle.reparos, detalle.tipo_docto),
+        (
+            detalle.informados,
+            detalle.aceptados,
+            detalle.reparos,
+            detalle.tipo_docto
+        ),
         (Some(3), Some(2), Some(1), None)
     );
 
@@ -155,11 +198,12 @@ fn lists_the_boletas_with_errors() -> TestResult {
 }
 
 #[test]
-fn a_track_id_that_is_not_a_number_is_refused_before_asking() {
+fn a_track_id_that_is_not_a_number_is_refused_before_asking() -> TestResult {
     let transport = MemoryTransport::new();
     let client = BoletaClient::new(Ambiente::Certificacion, &transport);
-    assert!(client.estado(emisor(), "../token", &token()).is_err());
-    assert!(transport.requests().is_empty());
+    assert!(client.estado(emisor()?, "../token", &token()).is_err());
+    assert_eq!(transport.requests(), [] as [sii::Request; 0]);
+    Ok(())
 }
 
 #[test]
@@ -169,7 +213,7 @@ fn the_token_never_shows_in_debug() {
 
 #[test]
 fn an_envelope_holds_500_boletas_at_most() -> TestResult {
-    let mut envio = envio(false);
+    let mut envio = envio(false)?;
     for _ in 0..MAX_BOLETAS_POR_ENVIO {
         envio.agregar(TipoDte::Boleta, b"<DTE/>")?;
     }

@@ -422,8 +422,8 @@ pub(crate) fn encode_iso_8859_1(text: &str) -> Vec<u8> {
 
 /// Returns the document in the encoding it declares when that is ISO-8859-1, or as it is.
 pub(crate) fn to_declared_encoding(xml: &[u8]) -> Cow<'_, [u8]> {
-    let declares_latin = declared_encoding(xml)
-        .is_some_and(|name| name.eq_ignore_ascii_case("iso-8859-1"));
+    let declares_latin =
+        declared_encoding(xml).is_some_and(|name| name.eq_ignore_ascii_case("iso-8859-1"));
     match std::str::from_utf8(xml) {
         Ok(text) if declares_latin && !xml.is_ascii() => Cow::Owned(encode_iso_8859_1(text)),
         _ => Cow::Borrowed(xml),
@@ -432,7 +432,11 @@ pub(crate) fn to_declared_encoding(xml: &[u8]) -> Cow<'_, [u8]> {
 
 fn declared_encoding(xml: &[u8]) -> Option<String> {
     let head = decode_iso_8859_1(xml.get(..xml.len().min(200))?);
-    let declaration = head.trim_start().strip_prefix("<?xml")?.split("?>").next()?;
+    let declaration = head
+        .trim_start()
+        .strip_prefix("<?xml")?
+        .split("?>")
+        .next()?;
     let value = declaration.split("encoding").nth(1)?;
     let value = value.trim_start().strip_prefix('=')?.trim_start();
     let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
@@ -515,7 +519,10 @@ mod tests {
         let doc = Document::parse(&encoded).expect("ISO-8859-1");
         assert_eq!(doc.root().text(), "PEÑA €");
         assert_eq!(
-            Document::parse(text.as_bytes()).expect("UTF-8").root().text(),
+            Document::parse(text.as_bytes())
+                .expect("UTF-8")
+                .root()
+                .text(),
             "PEÑA €"
         );
         assert_eq!(*to_declared_encoding(text.as_bytes()), *encoded);

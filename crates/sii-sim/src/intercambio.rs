@@ -74,13 +74,13 @@ pub fn envio_de_otro_contribuyente(
         EnvioDte::nuevo(emisor, emisor, parse_date("2026-01-15")?, 0).con_receptor(destinatario);
     envio.agregar(TipoDte::FacturaAfecta, &primera)?;
     envio.agregar(TipoDte::FacturaAfecta, &segunda)?;
-    let signed = envio.firmar(clock, signer, cert, SignatureOptions::default())?;
-    let signed = if escenario == E::FirmaEnvioInvalida {
-        alter(&signed, "<NroResol>0</NroResol>", "<NroResol>1</NroResol>")
+    let xml_out = envio.firmar(clock, signer, cert, SignatureOptions::default())?;
+    let payload = if escenario == E::FirmaEnvioInvalida {
+        alter(&xml_out, "<NroResol>0</NroResol>", "<NroResol>1</NroResol>")
     } else {
-        signed
+        xml_out
     };
-    Ok(codificar_iso_8859_1(&signed))
+    Ok(codificar_iso_8859_1(&payload))
 }
 
 fn factura(folio: u64, receptor: Rut, fecha: &str) -> Result<Dte> {

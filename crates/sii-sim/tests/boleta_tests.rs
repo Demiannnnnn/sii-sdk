@@ -12,7 +12,8 @@ use sii_sim::{Scenario, SiiSimulator};
 
 type TestResult = std::result::Result<(), Box<dyn std::error::Error>>;
 
-const ENVIO: &[u8] = b"<EnvioBOLETA><SetDTE ID=\"SetDoc\"></SetDTE><Signature>x</Signature></EnvioBOLETA>";
+const ENVIO: &[u8] =
+    b"<EnvioBOLETA><SetDTE ID=\"SetDoc\"></SetDTE><Signature>x</Signature></EnvioBOLETA>";
 
 struct TestSigner(RsaPrivateKey);
 
@@ -23,18 +24,18 @@ impl Signer for TestSigner {
     }
 }
 
-fn identity() -> (TestSigner, X509Certificate) {
-    let key = RsaPrivateKey::new(&mut OsRng, 2048).expect("key");
+fn identity() -> Result<(TestSigner, X509Certificate), Box<dyn std::error::Error>> {
+    let key = RsaPrivateKey::new(&mut OsRng, 2048)?;
     let cert =
         X509Certificate::from_parts(vec![0x30, 0x03, 0x02, 0x01, 0x01], RsaPublicKey::from(&key));
-    (TestSigner(key), cert)
+    Ok((TestSigner(key), cert))
 }
 
 #[test]
 fn sends_an_envelope_and_reads_its_status() -> TestResult {
     let sim = SiiSimulator::new();
     let client = BoletaClient::new(Ambiente::Certificacion, &sim);
-    let (signer, cert) = identity();
+    let (signer, cert) = identity()?;
     let rut = Rut::parse("76.086.428-5")?;
 
     let token = client.obtener_token(&signer, &cert)?;
@@ -55,7 +56,7 @@ fn sends_an_envelope_and_reads_its_status() -> TestResult {
 #[test]
 fn the_token_of_invoices_is_refused() -> TestResult {
     let sim = SiiSimulator::new();
-    let (signer, cert) = identity();
+    let (signer, cert) = identity()?;
     let rut = Rut::parse("76.086.428-5")?;
 
     let invoices = SiiClient::new(Ambiente::Certificacion, &sim).obtener_token(&signer, &cert)?;
@@ -66,6 +67,6 @@ fn the_token_of_invoices_is_refused() -> TestResult {
         &TokenBoleta::new(invoices.as_str()),
     );
     assert!(matches!(result, Err(Error::Auth(_))));
-    assert!(sim.uploads().is_empty());
+    assert_eq!(sim.uploads(), [] as [sii_sim::SimulatedUpload; 0]);
     Ok(())
 }

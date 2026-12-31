@@ -471,7 +471,9 @@ fn libro_de_compras_del_set() -> Result<LibroCompraVenta, Box<dyn std::error::Er
     let pesos = Monto::from_pesos;
     let detalles = [
         // Paper invoice with full credit.
-        papel(30, 234)?.mnt_neto(pesos(40_000)).mnt_iva(pesos(7_600)),
+        papel(30, 234)?
+            .mnt_neto(pesos(40_000))
+            .mnt_iva(pesos(7_600)),
         // Electronic invoice with an exempt part.
         DetalleLibro::new(TipoDte::FacturaAfecta, 32)
             .mnt_exe(pesos(10_000))
@@ -536,9 +538,9 @@ fn a_purchase_ledger_separates_each_kind_of_iva() -> TestResult {
     assert!(xml.contains(
         "<TpoDoc>46</TpoDoc><TotDoc>1</TotDoc><TotMntExe>0</TotMntExe><TotMntNeto>10000</TotMntNeto><TotMntIVA>1900</TotMntIVA><TotOtrosImp><CodImp>15</CodImp><TotMntImp>1900</TotMntImp></TotOtrosImp><TotMntTotal>10000</TotMntTotal>"
     ));
-    assert!(xml.contains(
-        "<MntIVA>0</MntIVA><IVAUsoComun>5700</IVAUsoComun><MntTotal>35700</MntTotal>"
-    ));
+    assert!(
+        xml.contains("<MntIVA>0</MntIVA><IVAUsoComun>5700</IVAUsoComun><MntTotal>35700</MntTotal>")
+    );
     assert!(xml.contains(
         "<MntIVA>0</MntIVA><IVANoRec><CodIVANoRec>4</CodIVANoRec><MntIVANoRec>2280</MntIVANoRec></IVANoRec><MntTotal>14280</MntTotal>"
     ));
@@ -552,8 +554,8 @@ fn a_purchase_ledger_separates_each_kind_of_iva() -> TestResult {
 fn a_purchase_ledger_verifies_after_signing() -> TestResult {
     let (signer, cert) = test_signer_and_cert()?;
     let libro = libro_de_compras_del_set()?;
-    let signed = libro.firmar(&clock()?, &signer, &cert, SignatureOptions::default())?;
-    assert!(verify(&signed)?);
+    let xml_out = libro.firmar(&clock()?, &signer, &cert, SignatureOptions::default())?;
+    assert!(verify(&xml_out)?);
     Ok(())
 }
 
@@ -570,7 +572,12 @@ fn a_ledger_that_breaks_the_format_is_not_written() -> TestResult {
         ))
     };
     // ESPECIAL without notification folio.
-    assert!(nuevo()?.tipo_libro(TipoLibro::Especial).to_xml(&clock()?).is_err());
+    assert!(
+        nuevo()?
+            .tipo_libro(TipoLibro::Especial)
+            .to_xml(&clock()?)
+            .is_err()
+    );
 
     let factura = || DetalleLibro::new(TipoDte::FacturaAfecta, 1);
     let tax = OtroImpuesto {
@@ -603,14 +610,24 @@ fn a_ledger_that_breaks_the_format_is_not_written() -> TestResult {
 
 #[test]
 fn proportionality_factor_reads_writes_and_rounds() -> TestResult {
-    for (text, written) in [("0.60", "0.6"), ("0,6", "0.6"), ("1", "1"), ("1.0000", "1"), ("0", "0"), ("0.0125", "0.0125")] {
+    for (text, written) in [
+        ("0.60", "0.6"),
+        ("0,6", "0.6"),
+        ("1", "1"),
+        ("1.0000", "1"),
+        ("0", "0"),
+        ("0.0125", "0.0125"),
+    ] {
         assert_eq!(FactorProporcionalidad::parse(text)?.to_string(), written);
     }
     for text in ["", "1.1", "2", "-0.5", "0.12345", ".5", "0.", "sesenta"] {
         assert!(FactorProporcionalidad::parse(text).is_err(), "{text}");
     }
     let factor = FactorProporcionalidad::parse("0.60")?;
-    assert_eq!(factor.aplicar(Monto::from_pesos(22_876))?, Monto::from_pesos(13_726));
+    assert_eq!(
+        factor.aplicar(Monto::from_pesos(22_876))?,
+        Monto::from_pesos(13_726)
+    );
     Ok(())
 }
 
@@ -626,7 +643,7 @@ fn ledger_documents_survive_json() -> TestResult {
     let old: DetalleLibro =
         serde_json::from_str(r#"{"tipo_doc":"FacturaAfecta","nro_doc":1,"anulado":false}"#)?;
     assert_eq!(old.tipo_doc, TipoDte::FacturaAfecta);
-    assert!(old.iva_no_rec.is_empty());
+    assert_eq!(old.iva_no_rec, [] as [sii::IvaNoRecuperable; 0]);
     assert!(serde_json::from_str::<TipoDocLibro>("31").is_err());
     Ok(())
 }

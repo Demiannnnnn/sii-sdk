@@ -493,9 +493,7 @@ impl Transport for SiiSimulator {
 /// Tokens of invoices and the ones marked as invalid are refused by the boleta service.
 fn is_boleta_token(token: Option<&str>) -> bool {
     token.is_some_and(|t| {
-        !t.is_empty()
-            && !t.starts_with("SIM_TOKEN")
-            && !t.to_ascii_uppercase().contains("INVALID")
+        !t.is_empty() && !t.starts_with("SIM_TOKEN") && !t.to_ascii_uppercase().contains("INVALID")
     })
 }
 

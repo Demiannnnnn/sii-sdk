@@ -78,11 +78,11 @@ fn envelope(signer: &TestSigner, cert: &X509Certificate) -> TestResult<String> {
     let mut envio =
         EnvioDte::nuevo(issuer()?, issuer()?, parse_date("2026-01-15")?, 0).con_receptor(us()?);
     for folio in [101, 102] {
-        let signed = sign_dte(&invoice(folio)?.to_xml()?, signer, cert)?;
-        envio.agregar(TipoDte::FacturaAfecta, &signed)?;
+        let dte_xml = sign_dte(&invoice(folio)?.to_xml()?, signer, cert)?;
+        envio.agregar(TipoDte::FacturaAfecta, &dte_xml)?;
     }
-    let signed = envio.firmar(&clock()?, signer, cert, SignatureOptions::default())?;
-    Ok(String::from_utf8(signed)?)
+    let env_xml = envio.firmar(&clock()?, signer, cert, SignatureOptions::default())?;
+    Ok(String::from_utf8(env_xml)?)
 }
 
 fn document(folio: u64) -> TestResult<DocumentoRef> {
@@ -147,11 +147,11 @@ fn accepts_documents_signed_before_entering_the_envelope() -> TestResult {
         "<DTE xmlns=\"http://www.sii.cl/SiiDte\" ",
         1,
     );
-    let signed = sign_dte(xml.as_bytes(), &signer, &cert)?;
-    assert!(!String::from_utf8_lossy(&signed).contains("xmlns:xsi"));
+    let dte_xml = sign_dte(xml.as_bytes(), &signer, &cert)?;
+    assert!(!String::from_utf8_lossy(&dte_xml).contains("xmlns:xsi"));
     let mut envio =
         EnvioDte::nuevo(issuer()?, issuer()?, parse_date("2026-01-15")?, 0).con_receptor(us()?);
-    envio.agregar(TipoDte::FacturaAfecta, &signed)?;
+    envio.agregar(TipoDte::FacturaAfecta, &dte_xml)?;
     let xml = envio.firmar(&clock()?, &signer, &cert, SignatureOptions::default())?;
 
     let envio = EnvioRecibido::parse(&xml)?;
@@ -170,9 +170,7 @@ fn any_change_invalidates_only_what_it_touches() -> TestResult {
     let (signer, cert) = identity()?;
     let xml = envelope(&signer, &cert)?;
 
-    let cover = EnvioRecibido::parse(
-        xml.replace("<NroResol>0<", "<NroResol>1<").as_bytes(),
-    )?;
+    let cover = EnvioRecibido::parse(xml.replace("<NroResol>0<", "<NroResol>1<").as_bytes())?;
     assert_eq!(cover.firma(), EstadoFirma::Invalida);
     assert!(
         cover
@@ -186,14 +184,21 @@ fn any_change_invalidates_only_what_it_touches() -> TestResult {
     let changed = xml.replacen("Café molido", "Café en grano", 1);
     let changed = EnvioRecibido::parse(changed.as_bytes())?;
     assert_eq!(changed.firma(), EstadoFirma::Invalida);
-    let states: Vec<_> = changed.documentos().iter().map(|dte| dte.firma()).collect();
+    let states: Vec<_> = changed
+        .documentos()
+        .iter()
+        .map(sii::DteRecibido::firma)
+        .collect();
     assert_eq!(states, [EstadoFirma::Invalida, EstadoFirma::Valida]);
 
     // Even the signature of an inner document is part of what the envelope signs.
     let (before, after) = xml.split_once("<SignatureValue>").ok_or("signature")?;
     let first = after.chars().next().ok_or("value")?;
     let other = if first == 'A' { "B" } else { "A" };
-    let tampered = format!("{before}<SignatureValue>{other}{}", after.get(1..).ok_or("value")?);
+    let tampered = format!(
+        "{before}<SignatureValue>{other}{}",
+        after.get(1..).ok_or("value")?
+    );
     assert_eq!(
         EnvioRecibido::parse(tampered.as_bytes())?.firma(),
         EstadoFirma::Invalida
@@ -246,7 +251,11 @@ fn receipt_has_the_code_of_each_document() -> TestResult {
         .recepcion(us()?, "envio.xml", 7, &clock()?)
         .con_estado_dte(33, 102, CodigoRecepcionDte::Repetido);
     assert_eq!(recepcion.estado(), CodigoRecepcionEnvio::Recibido);
-    let codes: Vec<_> = recepcion.documentos().iter().map(|(_, c)| c.code()).collect();
+    let codes: Vec<_> = recepcion
+        .documentos()
+        .iter()
+        .map(|(_, c)| c.code())
+        .collect();
     assert_eq!(codes, [0, 4]);
     let answer = RespuestaDte::recepcion_envio(
         CaratulaRespuesta::nueva(us()?, issuer()?, 1),
@@ -254,24 +263,28 @@ fn receipt_has_the_code_of_each_document() -> TestResult {
     )
     .firmar(&clock()?, &signer, &cert, SignatureOptions::default())?;
     let text = String::from_utf8(answer.clone())?;
-    assert!(text.contains(&format!("<Digest>{}</Digest>", envio.digest().ok_or("digest")?)));
+    assert!(text.contains(&format!(
+        "<Digest>{}</Digest>",
+        envio.digest().ok_or("digest")?
+    )));
     assert!(text.contains("<NroDTE>2</NroDTE><RecepcionDTE><TipoDTE>33</TipoDTE><Folio>101<"));
     assert!(verify_by_reference(&answer, "ResultadoEnvio")?);
     assert!(!verify_by_reference(
-        text.replace("<EstadoRecepEnv>0<", "<EstadoRecepEnv>1<").as_bytes(),
+        text.replace("<EstadoRecepEnv>0<", "<EstadoRecepEnv>1<")
+            .as_bytes(),
         "ResultadoEnvio"
     )?);
 
     // A rejected envelope does not answer for its documents.
     let repeated = recepcion.con_estado(CodigoRecepcionEnvio::Repetido);
-    assert!(repeated.documentos().is_empty());
+    assert_eq!(repeated.documentos(), []);
     let other = Rut::parse("12.345.678-5")?;
     let foreign = envio.recepcion(other, "envio.xml", 8, &clock()?);
     assert_eq!(
         foreign.estado(),
         CodigoRecepcionEnvio::RutReceptorNoCorresponde
     );
-    assert!(foreign.documentos().is_empty());
+    assert_eq!(foreign.documentos(), []);
     Ok(())
 }
 
@@ -286,9 +299,9 @@ fn unreadable_file_receipt_matches_the_fixture() -> TestResult {
     assert_eq!(String::from_utf8(answer.to_xml(&clock()?)?)?, fixture);
 
     let (signer, cert) = identity()?;
-    let signed = answer.firmar(&clock()?, &signer, &cert, SignatureOptions::default())?;
-    assert_eq!(without_signatures(&signed)?, fixture);
-    assert!(verify_by_reference(&signed, "ResultadoEnvio")?);
+    let answer_xml = answer.firmar(&clock()?, &signer, &cert, SignatureOptions::default())?;
+    assert_eq!(without_signatures(&answer_xml)?, fixture);
+    assert!(verify_by_reference(&answer_xml, "ResultadoEnvio")?);
     Ok(())
 }
 
@@ -332,7 +345,11 @@ fn accents_travel_as_iso_8859_1_and_the_signature_stays_valid() -> TestResult {
     let (signer, cert) = identity()?;
     let answer = RespuestaDte::resultados(
         CaratulaRespuesta::nueva(us()?, issuer()?, 3),
-        vec![ResultadoDte::rechazar(document(101)?, 7, "No llegó el año completo — 3 €")],
+        vec![ResultadoDte::rechazar(
+            document(101)?,
+            7,
+            "No llegó el año completo — 3 €",
+        )],
     )
     .firmar(&clock()?, &signer, &cert, SignatureOptions::default())?;
     assert!(answer.windows(6).any(|w| w == b"lleg\xF3 "));
@@ -359,15 +376,15 @@ fn receipts_of_goods_match_the_fixture_and_each_one_is_signed() -> TestResult {
         )
     };
 
-    let signed = sign(vec![recibo.clone()])?;
+    let receipts_xml = sign(vec![recibo.clone()])?;
     assert_eq!(
-        without_signatures(&signed)?,
+        without_signatures(&receipts_xml)?,
         include_str!("fixtures/envio-recibos.xml")
     );
-    assert!(verify_by_reference(&signed, "SetDteRecibidos")?);
-    assert!(verify_by_reference(&signed, "R101T33")?);
+    assert!(verify_by_reference(&receipts_xml, "SetDteRecibidos")?);
+    assert!(verify_by_reference(&receipts_xml, "R101T33")?);
     // The receipt also verifies on its own.
-    let text = String::from_utf8(signed)?;
+    let text = String::from_utf8(receipts_xml)?;
     let start = text.find("<Recibo ").ok_or("receipt")?;
     let end = text.find("</Recibo>").ok_or("receipt")? + "</Recibo>".len();
     assert!(verify(text.get(start..end).ok_or("receipt")?.as_bytes())?);

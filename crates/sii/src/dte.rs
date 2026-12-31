@@ -2979,8 +2979,8 @@ fn validate_referencias(tipo: TipoDte, referencias: &[Referencia]) -> Result<(),
 
         // A note says once what it does to the document it corrects. Any other reference beside that
         // one (such as the `SET` of the certification cases) goes without a code.
-        let complementary = ref_item.cod_ref.is_none()
-            && referencias.iter().any(|other| other.cod_ref.is_some());
+        let complementary =
+            ref_item.cod_ref.is_none() && referencias.iter().any(|other| other.cod_ref.is_some());
         if tipo.requires_reference() && !complementary {
             match ref_item.cod_ref {
                 Some(1..=3) => {}
@@ -3016,9 +3016,8 @@ fn write_element<W: std::io::Write>(
     writer
         .write_event(Event::Start(BytesStart::new(tag)))
         .map_err(|e| Error::Xml(e.to_string()))?;
-    let escaped = quick_xml::escape::escape(text);
     writer
-        .write_event(Event::Text(BytesText::new(&escaped)))
+        .write_event(Event::Text(BytesText::new(text)))
         .map_err(|e| Error::Xml(e.to_string()))?;
     writer
         .write_event(Event::End(BytesEnd::new(tag)))

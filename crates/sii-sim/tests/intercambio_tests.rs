@@ -88,7 +88,11 @@ fn each_problem_gets_its_code() -> TestResult {
     let us = Rut::parse("77.777.777-7")?;
     let (key, cert) = identity()?;
     let cases = [
-        (E::Conforme, Envio::Recibido, vec![Dte::Recibido, Dte::Recibido]),
+        (
+            E::Conforme,
+            Envio::Recibido,
+            vec![Dte::Recibido, Dte::Recibido],
+        ),
         (E::FirmaEnvioInvalida, Envio::ErrorFirma, vec![]),
         (E::OtroReceptor, Envio::RutReceptorNoCorresponde, vec![]),
         (
@@ -111,7 +115,11 @@ fn each_problem_gets_its_code() -> TestResult {
         let file = envio_de_otro_contribuyente(scenario, us, &clock, &key, &cert)?;
         let recepcion = EnvioRecibido::parse(&file)?.recepcion(us, "envio.xml", 1, &clock);
         assert_eq!(recepcion.estado(), envelope_code, "{scenario:?}");
-        let codes: Vec<_> = recepcion.documentos().iter().map(|(_, code)| *code).collect();
+        let codes: Vec<_> = recepcion
+            .documentos()
+            .iter()
+            .map(|(_, code)| *code)
+            .collect();
         assert_eq!(codes, document_codes, "{scenario:?}");
     }
     Ok(())
