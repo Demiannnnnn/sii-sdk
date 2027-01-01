@@ -3,7 +3,7 @@
 | Atributo | Detalle |
 |:--|:--|
 | **ID** | `FIX-14` |
-| **Estado** | 🟡 programada, sin probar (2026-12-30) |
+| **Estado** | ✅ integrada el 2026-12-31 por el dueño, con sus correcciones (`3582d22`) |
 | **Depende de** | TRANSPORT-01 |
 | **Rama** | `dev/nube-1230-sin-probar` |
 | **Prioridad** | P0 (bloquea CERT-99) |
@@ -33,3 +33,6 @@ agrega uno para `EPR` con reparos.
   los dos contadores, así que vale en ambos casos.
 - **Quien use el SDK:** un envío que antes se aceptaba en `SOK` ahora sigue en proceso hasta `EPR`. Hay que seguir consultando.
 - **Por correr:** los comandos de AGENTS.md §8.
+
+**Integrada el 2026-12-31.** El dueño la corrigió en su equipo (`3582d22`) y la unió a `develop-AGENTS-skip-ci`; lo que este
+Reporte dice de "sin compilar ni probar" es de antes de eso.

@@ -3,7 +3,7 @@
 | Atributo | Detalle |
 |:--|:--|
 | **ID** | `FIX-13` |
-| **Estado** | 🟡 programada, sin probar (2026-12-30) |
+| **Estado** | ✅ integrada el 2026-12-31 por el dueño, con sus correcciones (`3582d22`) |
 | **Depende de** | DTE-01, TED-01 |
 | **Rama** | `dev/nube-1230-sin-probar` |
 | **Prioridad** | P0 (bloquea CERT-99) |
@@ -40,3 +40,6 @@ escrito con la misma idea que el código, así que los tests no veían estas dif
   nombre `TmstFirma` viene del esquema (el documento de formato solo describe el campo) y conviene verlo ahí.
 - **Encontrado y no resuelto:** `QtyItem` es entero y el formato admite 6 decimales; el envío de boletas en producción va por otro
   servicio (tarea `BOLETA-01`).
+
+**Integrada el 2026-12-31.** El dueño la corrigió en su equipo (`3582d22`) y la unió a `develop-AGENTS-skip-ci`; lo que este
+Reporte dice de "sin compilar ni probar" es de antes de eso.

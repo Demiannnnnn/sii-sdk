@@ -3,7 +3,7 @@
 | Atributo | Detalle |
 |:--|:--|
 | **ID** | `INTER-01` |
-| **Estado** | 🟡 programada, sin probar (2026-12-30) |
+| **Estado** | ✅ integrada el 2026-12-31 por el dueño, con sus correcciones (`3582d22`) |
 | **Depende de** | SIG-01, ENVIO-01 |
 | **Rama** | `dev/inter-01` |
 | **Prioridad** | P1 |
@@ -58,3 +58,6 @@ AGENTS.md §8. Documentar la API nueva en `.ai-context/public-api.md` y `docs/md
   4. Los textos largos se rechazan en vez de cortarse: un motivo cortado puede decir otra cosa.
   5. No se valida el certificado del emisor (vigencia, revocación, autorización del SII): es del host.
 - **Hallazgo:** tres fallas de firma y acentos que ya estaban en el SDK. Corregidas en FIX-12 (`tasks/fix/task-12-firma-en-sobre-y-acentos.md`).
+
+**Integrada el 2026-12-31.** El dueño la corrigió en su equipo (`3582d22`) y la unió a `develop-AGENTS-skip-ci`; lo que este
+Reporte dice de "sin compilar ni probar" es de antes de eso.

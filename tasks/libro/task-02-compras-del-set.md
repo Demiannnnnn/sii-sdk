@@ -3,7 +3,7 @@
 | Atributo | Detalle |
 |:--|:--|
 | **ID** | `LIBRO-02` |
-| **Estado** | 🟡 programada, sin probar (2026-12-30) |
+| **Estado** | ✅ integrada el 2026-12-31 por el dueño, con sus correcciones (`3582d22`) |
 | **Depende de** | LIBRO-01 |
 | **Rama** | `dev/nube-1230-sin-probar` |
 | **Prioridad** | P0 (bloquea CERT-99) |
@@ -43,3 +43,6 @@ AGENTS.md §8.
   constructores siguen aceptando `TipoDte`, y el JSON anterior se lee igual).
 - **Por correr:** los comandos de AGENTS.md §8, y validar con `xmllint` contra `LibroCV_v10.xsd` el XML del test
   `a_purchase_ledger_separates_each_kind_of_iva`: el orden de los campos sale del PDF, no del esquema.
+
+**Integrada el 2026-12-31.** El dueño la corrigió en su equipo (`3582d22`) y la unió a `develop-AGENTS-skip-ci`; lo que este
+Reporte dice de "sin compilar ni probar" es de antes de eso.

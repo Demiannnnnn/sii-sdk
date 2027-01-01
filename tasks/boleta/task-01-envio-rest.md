@@ -3,7 +3,7 @@
 | Atributo | Detalle |
 |:--|:--|
 | **ID** | `BOLETA-01` |
-| **Estado** | 🟡 escrita sin compilar ni probar; falta confirmar la consulta de estado |
+| **Estado** | 🟡 integrada el 2026-12-31 por el dueño, con sus correcciones (`3582d22`); falta confirmar la consulta de estado con la especificación oficial |
 | **Depende de** | FIX-13 |
 | **Rama** | `dev/boleta-01-rest` |
 | **Prioridad** | P1 (sin esto no se emiten boletas reales) |
@@ -55,3 +55,6 @@ Cada estado de la especificación, token vencido, respuesta que no es JSON, 501 
 **Falta:** el gateway de gestión debe elegir `BoletaClient` para 39/41 en producción; el CLI sigue en `DTEUpload`.
 
 Para probar: `cargo test -p sii --test boleta_api`, `cargo test -p sii-sim --test boleta_tests` y toda la batería.
+
+**Integrada el 2026-12-31.** El dueño la corrigió en su equipo (`3582d22`) y la unió a `develop-AGENTS-skip-ci`; lo que este
+Reporte dice de "sin compilar ni probar" es de antes de eso.

@@ -3,7 +3,7 @@
 | Atributo | Detalle |
 |:--|:--|
 | **ID** | `FIX-12` |
-| **Estado** | 🟡 programada, sin probar (2026-12-30) |
+| **Estado** | ✅ integrada el 2026-12-31 por el dueño, con sus correcciones (`3582d22`) |
 | **Depende de** | SIG-01, ENVIO-01, TED-01 |
 | **Rama** | `dev/nube-1230-sin-probar` |
 | **Prioridad** | P0 (bloquea CERT-99) |
@@ -42,3 +42,6 @@ misma regla: cuadraba consigo mismo, pero otro lector de XML calcula otra cosa.
   fuera del sobre. Para volver atrás: quitarlo de `DTE_NAMESPACES`.
 - **Consumidores:** `sii-gateway` de `gestion-comercial` fija el SDK por `rev`: hay que subirlo cuando esto quede probado. Al entregar
   el XML a un cliente debe pasar por `codificar_iso_8859_1`.
+
+**Integrada el 2026-12-31.** El dueño la corrigió en su equipo (`3582d22`) y la unió a `develop-AGENTS-skip-ci`; lo que este
+Reporte dice de "sin compilar ni probar" es de antes de eso.
